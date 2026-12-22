@@ -33,6 +33,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -42,6 +46,7 @@ import com.example.data.model.DarijaCatalog
 import com.example.data.model.DarijaVoice
 import com.example.data.model.DialectRegion
 import com.example.data.model.SpeechTone
+import com.example.data.model.VoiceGender
 import com.example.ui.theme.CairoArabicFamily
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -159,11 +164,33 @@ fun VoiceSelectorSheet(
 
             Spacer(Modifier.height(20.dp))
 
-            // Voice selector
+            // Voice selector with gender filter
             SectionHeader(icon = Icons.Rounded.RecordVoiceOver, title = "Voix de studio")
+            Spacer(Modifier.height(8.dp))
+            var genderFilter by remember { mutableStateOf<VoiceGender?>(null) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = genderFilter == null,
+                    onClick = { genderFilter = null },
+                    label = { Text("Toutes") },
+                    modifier = Modifier.testTag("sheet_gender_all")
+                )
+                VoiceGender.entries.forEach { gender ->
+                    FilterChip(
+                        selected = genderFilter == gender,
+                        onClick = { genderFilter = gender },
+                        label = { Text(gender.labelFr) },
+                        modifier = Modifier.testTag("sheet_gender_${gender.name.lowercase()}")
+                    )
+                }
+            }
             Spacer(Modifier.height(10.dp))
+            val displayedVoices = remember(genderFilter) {
+                if (genderFilter == null) DarijaCatalog.voices
+                else DarijaCatalog.voices.filter { it.gender == genderFilter }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DarijaCatalog.voices.forEach { voice ->
+                displayedVoices.forEach { voice ->
                     val isSelected = voice.id == selectedVoice.id
                     Surface(
                         onClick = { onSelectVoice(voice) },

@@ -1,13 +1,35 @@
 package com.example.ui.state
 
 import com.example.data.model.AudioClipEntity
+import com.example.data.model.ClipCategory
 import com.example.data.model.DarijaCatalog
 import com.example.data.model.DarijaVoice
+import com.example.data.model.DeliveryPace
 import com.example.data.model.DialectRegion
+import com.example.data.model.ExpressPipelineState
+import com.example.data.model.HookAngle
+import com.example.data.model.HookAssistantPhase
+import com.example.data.model.HookGoal
+import com.example.data.model.HookPlatform
+import com.example.data.model.ReelAspectRatio
+import com.example.data.model.ReelDuration
+import com.example.data.model.ReelFullScriptKit
+import com.example.data.local.CreatorProfile
+import com.example.data.model.SavedHookEntity
+import com.example.data.model.SavedVideoItem
+import com.example.data.model.SmartViralHook
 import com.example.data.model.SpeechTone
+import com.example.data.model.ViralHook
+import com.example.data.model.VocalEffect
+import com.example.data.model.VoiceEngineMode
+import com.example.data.model.WeeklyReelPlanItem
+import java.io.File
 
 enum class AppTab {
     STUDIO,
+    HOOKS,
+    VOCAL,
+    VIDEO,
     LIBRARY
 }
 
@@ -26,12 +48,59 @@ data class SawtDzUiState(
     val darijaArabizi: String = "",
     val selectedVoice: DarijaVoice = DarijaCatalog.voices.first(),
     val selectedDialect: DialectRegion = DialectRegion.ALGIERS,
-    val selectedTone: SpeechTone = SpeechTone.NATURAL,
+    val selectedTone: SpeechTone = SpeechTone.ENERGETIC,
+    val selectedPace: DeliveryPace = DeliveryPace.FAST_REEL,
+    val selectedCategory: ClipCategory = ClipCategory.REELS,
+    val engineMode: VoiceEngineMode = VoiceEngineMode.AI_CLOUD,
     val phase: StudioPhase = StudioPhase.Idle,
     val lastGeneratedClip: AudioClipEntity? = null,
+    val vocalTitle: String = "",
+    val vocalNote: String = "",
+    val vocalCategory: ClipCategory = ClipCategory.REELS,
+    val selectedVocalEffect: VocalEffect = VocalEffect.NORMAL,
+    val isSavingVocal: Boolean = false,
+    val isExporting: Boolean = false,
+    val reelSelectedClipId: Long? = null,
+    val reelTargetClip: AudioClipEntity? = null,
+    val isRenderingVideo: Boolean = false,
+    val videoRenderProgress: Float = 0f,
+    val generatedVideoFile: File? = null,
+    val savedVideos: List<SavedVideoItem> = emptyList(),
+    val videoError: String? = null,
+    val aiHooksByClipId: Map<Long, List<ViralHook>> = emptyMap(),
+    val isGeneratingHooks: Boolean = false,
+    val hookTopic: String = "",
+    val hookNiche: String = "E-commerce DZ",
+    val hookPlatform: HookPlatform = HookPlatform.TIKTOK,
+    val hookGoal: HookGoal = HookGoal.FOLLOWERS,
+    val hookAngle: HookAngle = HookAngle.ALL,
+    val hookAssistantPhase: HookAssistantPhase = HookAssistantPhase.Idle,
+    val hookStrategyNote: String = "",
+    val generatedSmartHooks: List<SmartViralHook> = emptyList(),
+    val hookRefinementCount: Int = 0,
+    val selectedReelDuration: ReelDuration = ReelDuration.MEDIUM_30,
+    val scriptKitsByHookId: Map<String, ReelFullScriptKit> = emptyMap(),
+    val activeScriptKit: ReelFullScriptKit? = null,
+    val isGeneratingScriptKit: Boolean = false,
+    val scriptKitError: String? = null,
+    val expressPipeline: ExpressPipelineState = ExpressPipelineState(),
+    val activePublicationKit: ReelFullScriptKit? = null,
+    val isGeneratingPublicationKit: Boolean = false,
+    val creatorProfile: CreatorProfile = CreatorProfile(),
+    val showCreatorProfileSheet: Boolean = false,
+    val weeklyPlan: List<WeeklyReelPlanItem> = emptyList(),
+    val weeklyStreakCount: Int = 0,
+    val isGeneratingWeeklyPlan: Boolean = false,
+    val weeklyPlanError: String? = null,
+    val isPreparingMixPreview: Boolean = false,
+    val savedHooks: List<SavedHookEntity> = emptyList(),
+    val pendingVideoHookOverride: ViralHook? = null,
+    val lastRecordedClip: AudioClipEntity? = null,
     val clips: List<AudioClipEntity> = emptyList(),
     val searchQuery: String = "",
     val filterDialectId: String? = null,
+    val filterCategoryId: String? = null,
+    val filterFavoritesOnly: Boolean = false,
     val showVoiceSheet: Boolean = false,
     val darkModeOverride: Boolean? = null,
     val toastMessage: String? = null

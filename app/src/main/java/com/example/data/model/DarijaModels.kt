@@ -4,8 +4,8 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 
 enum class VoiceGender(val labelFr: String) {
-    FEMALE("Féminine"),
-    MALE("Masculine")
+    FEMALE("Femme"),
+    MALE("Homme")
 }
 
 data class DarijaVoice(
@@ -76,7 +76,7 @@ enum class SpeechTone(
     ),
     PODCAST(
         id = "podcast",
-        labelFr = "Podcast / Pro",
+        labelFr = "Professionnel",
         deliveryDirective = "Speak clearly, smoothly, and confidently with studio broadcast pacing and crisp pauses."
     ),
     CALM(
@@ -160,18 +160,25 @@ object DarijaCatalog {
 
     val presets: List<StudioPreset> = listOf(
         StudioPreset(
-            id = "welcome",
-            label = "Bienvenue",
-            sourceText = "Salut tout le monde ! Bienvenue dans notre nouvelle chaîne. Aujourd'hui on va parler d'un sujet très intéressant.",
+            id = "reel_hook",
+            label = "Hook Reel",
+            sourceText = "Arrête tout et écoute bien ça ! Je vais te partager une astuce algérienne qui va vraiment te changer la vie aujourd'hui.",
             dialect = DialectRegion.ALGIERS,
-            tone = SpeechTone.WARM
+            tone = SpeechTone.ENERGETIC
         ),
         StudioPreset(
             id = "promo",
-            label = "Promo Boutique",
+            label = "Pub Boutique",
             sourceText = "Bonne nouvelle pour vous ! Profitez de moins trente pour cent sur toute la collection cette semaine, livraison disponible dans 58 wilayas.",
             dialect = DialectRegion.STANDARD_DZ,
             tone = SpeechTone.ENERGETIC
+        ),
+        StudioPreset(
+            id = "story_dz",
+            label = "Story DZ",
+            sourceText = "Tu ne vas pas croire ce qui m'est arrivé hier matin à Alger… Reste jusqu'à la fin de la vidéo pour comprendre.",
+            dialect = DialectRegion.ALGIERS,
+            tone = SpeechTone.WARM
         ),
         StudioPreset(
             id = "oran_hello",
@@ -181,13 +188,85 @@ object DarijaCatalog {
             tone = SpeechTone.NATURAL
         ),
         StudioPreset(
-            id = "podcast_intro",
-            label = "Intro Podcast",
-            sourceText = "Bonsoir et bienvenue dans un nouvel épisode. Installez-vous confortablement, on commence tout de suite.",
+            id = "cta_follow",
+            label = "Appel à l’action",
+            sourceText = "Si cette vidéo t'a plu, abonne-toi, laisse un petit cœur et dis-moi en commentaire ce que tu veux voir prochainement.",
             dialect = DialectRegion.CONSTANTINE,
             tone = SpeechTone.PODCAST
         )
     )
+
+    val expressiveTags: List<Pair<String, String>> = listOf(
+        "Pause courte" to " … ",
+        "Accent chaleureux" to " [warmly] ",
+        "Ton dynamique" to " [excitedly] ",
+        "Souriant" to " [smiling] ",
+        "Voix posée" to " [calmly] "
+    )
+}
+
+enum class ClipCategory(val id: String, val labelFr: String) {
+    REELS("reels", "Reels & TikTok"),
+    PROMO("promo", "Pub & Promo"),
+    STORY("story", "Storytelling"),
+    MESSAGE("message", "Messages"),
+    PODCAST("podcast", "Podcast"),
+    GENERAL("general", "Général");
+
+    companion object {
+        fun fromId(id: String): ClipCategory = entries.firstOrNull { it.id == id } ?: REELS
+    }
+}
+
+enum class DeliveryPace(
+    val id: String,
+    val labelFr: String,
+    val ttsDirective: String,
+    val localRateMultiplier: Float
+) {
+    RELAXED("relaxed", "Posé", "Unrush the delivery slightly with clear breathing pauses.", 0.90f),
+    NORMAL("normal", "Naturel", "Deliver at an authentic, natural Algerian conversational pace.", 1.0f),
+    FAST_REEL("fast_reel", "Reel vif", "Keep the pacing punchy, tight, and engaging for short-form Reels/TikTok voiceovers with minimal dead air.", 1.14f);
+
+    companion object {
+        fun fromId(id: String): DeliveryPace = entries.firstOrNull { it.id == id } ?: NORMAL
+    }
+}
+
+enum class ExportFormat(
+    val extension: String,
+    val mimeType: String,
+    val labelFr: String
+) {
+    M4A("m4a", "audio/mp4", "M4A compact"),
+    WAV("wav", "audio/wav", "WAV studio")
+}
+
+enum class ClipSourceKind(val id: String, val labelFr: String) {
+    AI_TTS("ai_tts", "IA"),
+    LOCAL_TTS("local_tts", "Hors-ligne"),
+    MIC_RECORDING("mic_recording", "Vocal");
+
+    companion object {
+        fun fromId(id: String): ClipSourceKind = entries.firstOrNull { it.id == id } ?: AI_TTS
+    }
+}
+
+enum class VoiceEngineMode(val id: String, val labelFr: String) {
+    AI_CLOUD("ai_cloud", "Studio IA"),
+    LOCAL_DEVICE("local_device", "Hors-ligne")
+}
+
+enum class VocalEffect(
+    val id: String,
+    val labelFr: String,
+    val description: String,
+    val speedFactor: Float
+) {
+    NORMAL("normal", "Naturel", "Voix originale fidèle", 1.0f),
+    DEEP_RADIO("deep_radio", "Radio grave", "Timbre plus profond & posé", 0.86f),
+    DYNAMIC("dynamic", "Dynamique", "Rythme vif pour Reels", 1.12f),
+    BRIGHT("bright", "Aigu / Fun", "Voix légère et enjouée", 1.24f)
 }
 
 @Entity(tableName = "audio_clips")
@@ -205,5 +284,8 @@ data class AudioClipEntity(
     val fileSizeBytes: Long,
     val sampleRateHz: Int,
     val waveformCsv: String,
+    val sourceKind: String = ClipSourceKind.AI_TTS.id,
+    val isFavorite: Boolean = false,
+    val category: String = ClipCategory.REELS.id,
     val createdAt: Long = System.currentTimeMillis()
 )

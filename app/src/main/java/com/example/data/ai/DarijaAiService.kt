@@ -3,9 +3,12 @@ package com.example.data.ai
 import android.util.Log
 import com.example.data.audio.ParsedAudio
 import com.example.data.audio.WavAudioUtils
+import com.example.data.model.ClipCategory
 import com.example.data.model.DarijaVoice
+import com.example.data.model.DeliveryPace
 import com.example.data.model.DialectRegion
 import com.example.data.model.SpeechTone
+import com.example.data.model.ViralHook
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -80,12 +83,75 @@ class DarijaAiService {
 
     private val adaptationSystemInstruction = content {
         text(
-            "You are an expert Algerian linguistic director specializing in authentic Algerian Darija " +
-                "(اللغة الدارجة الجزائرية). Convert the user's input (whether in French, English, Modern " +
-                "Standard Arabic, Arabizi, or rough Darija) into natural, spoken Algerian Darija tailored " +
-                "to the requested region. Never respond with formal Modern Standard Arabic unless a word " +
-                "is commonly borrowed in speech. Keep meaning faithful, natural, warm, and ready to be " +
-                "spoken aloud by a text-to-speech voice. Output strictly valid JSON matching the schema."
+            "You are a senior Algerian viral Reels strategist and voiceover director for TikTok, Instagram Reels, and YouTube Shorts. " +
+                "Convert the user's input into authentic, naturally spoken Algerian Darija (اللغة الدارجة الجزائرية) " +
+                "tailored to the requested region. Rules for maximum realism and follower growth:\n" +
+                "- Sound like a real young Algerian creator speaking directly to camera, NEVER stiff textbook Arabic.\n" +
+                "- Open with a scroll-stopping 3-second hook in the very first sentence (curiosity, shock value, pain point, or direct benefit) while staying faithful to the user's message.\n" +
+                "- Use natural Algerian connectors, contractions, and punctuation (…, !, ؟, ،) to create lifelike breathing pauses.\n" +
+                "- Include light Arabic tashkeel (vowel marks) only on ambiguous words so TTS pronounces Maghrebi vowels accurately.\n" +
+                "- Keep phrasing punchy and speakable in one breath per sentence.\n" +
+                "- Output strictly valid JSON matching the schema."
+        )
+    }
+
+    private val viralHooksSchema = Schema.obj(
+        properties = mapOf(
+            "hooks" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "triggerLabel" to Schema.string(
+                            description = "Short 1-2 word French psychological trigger (e.g. Curiosité, Choc Prix, Erreur, Suspense, Secret, Urgence)"
+                        ),
+                        "headlineAr" to Schema.string(
+                            description = "Ultra-punchy 3 to 6 word Algerian Darija visual hook in Arabic script for the first 3 seconds of a Reel"
+                        ),
+                        "subtitleFr" to Schema.string(
+                            description = "Short French meaning of the hook (max 10 words)"
+                        ),
+                        "spokenOpenerAr" to Schema.string(
+                            description = "One-sentence natural Algerian Darija spoken opener matching the hook"
+                        )
+                    )
+                ),
+                description = "Exactly 4 distinct high-retention viral hooks tailored specifically to the video context."
+            )
+        )
+    )
+
+    private fun hooksConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = viralHooksSchema
+        maxOutputTokens = 2048
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val hooksSystemInstruction = content {
+        text(
+            "You are an expert Algerian social media growth strategist specializing in TikTok, Instagram Reels, and YouTube Shorts. " +
+                "Generate EXACTLY 4 scroll-stopping 3-second visual hooks in authentic Algerian Darija (Arabic script) " +
+                "that maximize retention and follower conversion for the specific video topic provided. " +
+                "Vary the psychological angles (Curiosité, Choc/Contre-intuitif, Erreur à éviter, Urgence/Bénéfice, Suspense). " +
+                "Keep each headlineAr ultra-short (3–6 words) so it reads instantaneously in the first 3 seconds on mobile. " +
+                "NEVER use stiff Modern Standard Arabic; write authentic Algerian Darija."
+        )
+    }
+
+    private val primaryHooksModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = hooksConfig(ThinkingLevel.LOW),
+            systemInstruction = hooksSystemInstruction
+        )
+    }
+
+    private val fallbackHooksModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = hooksConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = hooksSystemInstruction
         )
     }
 
@@ -150,12 +216,14 @@ class DarijaAiService {
     suspend fun adaptToDarija(
         inputText: String,
         dialect: DialectRegion,
-        tone: SpeechTone
+        tone: SpeechTone,
+        pace: DeliveryPace = DeliveryPace.NORMAL
     ): DarijaAdaptation {
         val prompt = buildString {
             appendLine("Target regional dialect: ${dialect.labelFr} — ${dialect.instructionHint}")
             appendLine("Tone / style: ${tone.labelFr} — ${tone.deliveryDirective}")
-            appendLine("Convert or polish the following text into spoken Algerian Darija:")
+            appendLine("Pacing target: ${pace.labelFr} — ${pace.ttsDirective}")
+            appendLine("Rewrite or adapt this text into spoken Algerian Darija ready for voiceover:")
             appendLine(inputText.trim())
         }
 
@@ -196,13 +264,16 @@ class DarijaAiService {
         textToSpeak: String,
         voice: DarijaVoice,
         dialect: DialectRegion,
-        tone: SpeechTone
+        tone: SpeechTone,
+        pace: DeliveryPace = DeliveryPace.NORMAL
     ): ParsedAudio {
         val model = createTtsModel(voice)
         val ttsPrompt = buildString {
-            appendLine("Read aloud the following text ONLY, with no preamble, no translation, and no extra commentary.")
-            appendLine("Accent: authentic ${dialect.instructionHint}")
-            appendLine("Delivery style: ${tone.deliveryDirective}")
+            appendLine("Perform this Algerian Darija voiceover script EXACTLY as written — no intro, no translation, no commentary.")
+            appendLine("Voice direction: Native Algerian speaker, ${dialect.instructionHint}")
+            appendLine("Emotion & delivery: ${tone.deliveryDirective}")
+            appendLine("Pacing: ${pace.ttsDirective}")
+            appendLine("Pronunciation realism: Pronounce Maghrebi consonants and dropped short vowels naturally like a real Algiers/Oran/Constantine creator speaking into a studio mic.")
             appendLine()
             appendLine(textToSpeak.trim())
         }
@@ -224,6 +295,58 @@ class DarijaAiService {
             rawBytes = audioPart.inlineData,
             mimeType = audioPart.mimeType
         )
+    }
+
+    suspend fun generateViralHooks(
+        clipTitle: String,
+        scriptText: String,
+        category: ClipCategory,
+        dialect: DialectRegion
+    ): List<ViralHook> {
+        val prompt = buildString {
+            appendLine("Video category: ${category.labelFr}")
+            appendLine("Target dialect: ${dialect.labelFr} — ${dialect.instructionHint}")
+            appendLine("Title: $clipTitle")
+            appendLine("Video script / context:")
+            appendLine(scriptText.trim().take(800))
+            appendLine()
+            appendLine("Generate 4 ultra-short, viral 3-second hooks specifically designed for THIS video to maximize followers and watch time.")
+        }
+
+        val jsonString = runWithFallback(
+            primary = primaryHooksModel,
+            fallback = fallbackHooksModel
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) buffer.append(delta)
+            }
+            buffer.toString()
+        }
+
+        if (jsonString.isBlank()) {
+            throw IllegalStateException("Aucune suggestion de hook reçue.")
+        }
+
+        val root = JSONObject(jsonString)
+        val array = root.optJSONArray("hooks") ?: return emptyList()
+        val results = mutableListOf<ViralHook>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val headlineAr = item.optString("headlineAr").trim()
+            if (headlineAr.isBlank()) continue
+            results.add(
+                ViralHook(
+                    id = "ai_${System.currentTimeMillis()}_$i",
+                    triggerLabel = item.optString("triggerLabel").trim().ifBlank { "Hook IA" },
+                    headlineAr = headlineAr,
+                    subtitleFr = item.optString("subtitleFr").trim(),
+                    spokenOpenerAr = item.optString("spokenOpenerAr").trim()
+                )
+            )
+        }
+        return results
     }
 
     fun friendlyErrorMessage(error: Throwable): String {

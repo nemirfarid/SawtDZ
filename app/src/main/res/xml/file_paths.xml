@@ -3,4 +3,7 @@
     <files-path
         name="audio_clips"
         path="clips/" />
+    <files-path
+        name="reel_videos"
+        path="videos/" />
 </paths>
