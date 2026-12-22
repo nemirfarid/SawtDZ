@@ -1,0 +1,70 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Warm Maghrebi Broadcast Studio Palette — Light (Limestone Studio)
+val TerracottaPrimary = Color(0xFFC84B31)
+val OnTerracottaPrimary = Color(0xFFFFFFFF)
+val TerracottaContainer = Color(0xFFFFDAD2)
+val OnTerracottaContainer = Color(0xFF410E04)
+
+val TealSecondary = Color(0xFF0E6B63)
+val OnTealSecondary = Color(0xFFFFFFFF)
+val TealContainer = Color(0xFFBBECE6)
+val OnTealContainer = Color(0xFF00201D)
+
+val AmberTertiary = Color(0xFFB57614)
+val OnAmberTertiary = Color(0xFFFFFFFF)
+val AmberContainer = Color(0xFFFFE0B2)
+val OnAmberTertiaryContainer = Color(0xFF331D00)
+
+val LightBackground = Color(0xFFFAF6F0)
+val LightOnBackground = Color(0xFF1D1916)
+val LightSurface = Color(0xFFFAF6F0)
+val LightOnSurface = Color(0xFF1D1916)
+val LightSurfaceVariant = Color(0xFFEDE6DC)
+val LightOnSurfaceVariant = Color(0xFF53483F)
+val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
+val LightSurfaceContainerLow = Color(0xFFF5EFE7)
+val LightSurfaceContainer = Color(0xFFEEE8DF)
+val LightSurfaceContainerHigh = Color(0xFFE7E0D6)
+val LightSurfaceContainerHighest = Color(0xFFDFD7CB)
+val LightOutline = Color(0xFF83756A)
+val LightOutlineVariant = Color(0xFFD5C8BA)
+
+// Night Broadcast Studio Palette — Dark (Deep Studio Slate-Obsidian)
+val DarkTerracottaPrimary = Color(0xFFFF8B70)
+val DarkOnTerracottaPrimary = Color(0xFF5E1606)
+val DarkTerracottaContainer = Color(0xFF8F2F19)
+val DarkOnTerracottaContainer = Color(0xFFFFDAD2)
+
+val DarkTealSecondary = Color(0xFF63D5C9)
+val DarkOnTealSecondary = Color(0xFF003732)
+val DarkTealContainer = Color(0xFF005049)
+val DarkOnTealContainer = Color(0xFFBBECE6)
+
+val DarkAmberTertiary = Color(0xFFF5BA58)
+val DarkOnAmberTertiary = Color(0xFF472A00)
+val DarkAmberContainer = Color(0xFF663E00)
+val DarkOnAmberContainer = Color(0xFFFFDEB0)
+
+val DarkBackground = Color(0xFF101719)
+val DarkOnBackground = Color(0xFFF2ECE4)
+val DarkSurface = Color(0xFF101719)
+val DarkOnSurface = Color(0xFFF2ECE4)
+val DarkSurfaceVariant = Color(0xFF243033)
+val DarkOnSurfaceVariant = Color(0xFFC5BEB4)
+val DarkSurfaceContainerLowest = Color(0xFF0B1112)
+val DarkSurfaceContainerLow = Color(0xFF162022)
+val DarkSurfaceContainer = Color(0xFF1C282B)
+val DarkSurfaceContainerHigh = Color(0xFF253337)
+val DarkSurfaceContainerHighest = Color(0xFF2F3F44)
+val DarkOutline = Color(0xFF8D857B)
+val DarkOutlineVariant = Color(0xFF3E4B4F)
+
+// Studio Hero Surface
+val StudioSlate = Color(0xFF162326)
+val StudioGold = Color(0xFFF5BA58)
+val StudioCoral = Color(0xFFE26345)
+val ErrorLight = Color(0xFFBA1A1A)
+val ErrorDark = Color(0xFFFFB4AB)

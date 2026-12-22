@@ -1,0 +1,6 @@
+{
+  "name": "SawtDZ",
+  "description": "Studio mobile de synthèse vocale en daridja algérienne : adaptation du texte, génération de voix naturelles, lecture et export audio WAV.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
