@@ -20,6 +20,10 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // Branche test-apk : jeton App Check de débogage fourni par un secret GitHub (vide sinon).
+    val testAppCheckToken = (System.getenv("TEST_APPCHECK_DEBUG_TOKEN") ?: "").replace("\"", "")
+    buildConfigField("String", "TEST_APPCHECK_DEBUG_TOKEN", "\"$testAppCheckToken\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
