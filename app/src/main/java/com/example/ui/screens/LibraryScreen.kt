@@ -23,19 +23,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -63,6 +68,8 @@ import com.example.R
 import com.example.data.audio.PlaybackState
 import com.example.data.audio.WavAudioUtils
 import com.example.data.model.AudioClipEntity
+import com.example.data.model.ClipCategory
+import com.example.data.model.ClipSourceKind
 import com.example.data.model.DarijaCatalog
 import com.example.data.model.DialectRegion
 import com.example.data.model.SpeechTone
@@ -77,14 +84,21 @@ fun LibraryScreen(
     clips: List<AudioClipEntity>,
     searchQuery: String,
     filterDialectId: String?,
+    filterCategoryId: String?,
+    filterFavoritesOnly: Boolean,
     playbackState: PlaybackState,
     onSearchQueryChanged: (String) -> Unit,
     onFilterDialectSelected: (String?) -> Unit,
+    onFilterCategorySelected: (String?) -> Unit,
+    onToggleFavoritesFilter: () -> Unit,
+    onToggleFavorite: (AudioClipEntity) -> Unit,
+    onMoveToCategory: (AudioClipEntity, ClipCategory) -> Unit,
     onTogglePlay: (AudioClipEntity) -> Unit,
     onSeek: (AudioClipEntity, Float) -> Unit,
     onShareClip: (AudioClipEntity) -> Unit,
     onSaveClipToMusic: (AudioClipEntity) -> Unit,
     onExportClipAs: (AudioClipEntity) -> Unit,
+    onCreateVideo: (AudioClipEntity) -> Unit,
     onReuseClip: (AudioClipEntity) -> Unit,
     onRenameClip: (AudioClipEntity, String) -> Unit,
     onDeleteClip: (AudioClipEntity) -> Unit,
@@ -93,9 +107,17 @@ fun LibraryScreen(
 ) {
     var clipToRename by remember { mutableStateOf<AudioClipEntity?>(null) }
     var clipToDelete by remember { mutableStateOf<AudioClipEntity?>(null) }
+    var clipToMove by remember { mutableStateOf<AudioClipEntity?>(null) }
 
-    val filteredClips = remember(clips, searchQuery, filterDialectId) {
+    val favoriteCount = remember(clips) { clips.count { it.isFavorite } }
+    val categoryCounts = remember(clips) {
+        clips.groupingBy { it.category }.eachCount()
+    }
+
+    val filteredClips = remember(clips, searchQuery, filterDialectId, filterCategoryId, filterFavoritesOnly) {
         clips.filter { clip ->
+            val matchesFav = !filterFavoritesOnly || clip.isFavorite
+            val matchesCategory = filterCategoryId == null || clip.category == filterCategoryId
             val matchesDialect = filterDialectId == null || clip.dialectId == filterDialectId
             val q = searchQuery.trim()
             val matchesQuery = q.isEmpty() ||
@@ -103,7 +125,7 @@ fun LibraryScreen(
                 clip.darijaArabic.contains(q, ignoreCase = true) ||
                 clip.darijaArabizi.contains(q, ignoreCase = true) ||
                 clip.sourceText.contains(q, ignoreCase = true)
-            matchesDialect && matchesQuery
+            matchesFav && matchesCategory && matchesDialect && matchesQuery
         }
     }
 
@@ -133,7 +155,7 @@ fun LibraryScreen(
                     color = MaterialTheme.colorScheme.secondaryContainer
                 ) {
                     Text(
-                        text = "${clips.size} clip${if (clips.size > 1) "s" else ""}",
+                        text = "${filteredClips.size}/${clips.size} clip${if (clips.size > 1) "s" else ""}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -147,12 +169,7 @@ fun LibraryScreen(
                 value = searchQuery,
                 onValueChange = onSearchQueryChanged,
                 placeholder = { Text(stringResource(R.string.library_search_hint)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null
-                    )
-                },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { onSearchQueryChanged("") }) {
@@ -172,6 +189,7 @@ fun LibraryScreen(
 
             Spacer(Modifier.height(10.dp))
 
+            // Favorites + Category Folders Filter Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -179,11 +197,67 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
-                    selected = filterDialectId == null,
-                    onClick = { onFilterDialectSelected(null) },
+                    selected = filterFavoritesOnly,
+                    onClick = onToggleFavoritesFilter,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (filterFavoritesOnly) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text("Favoris ($favoriteCount)") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.tertiary
+                    ),
+                    modifier = Modifier.testTag("library_filter_favorites")
+                )
+
+                FilterChip(
+                    selected = filterCategoryId == null && !filterFavoritesOnly,
+                    onClick = {
+                        onFilterCategorySelected(null)
+                        if (filterFavoritesOnly) onToggleFavoritesFilter()
+                    },
                     label = { Text(stringResource(R.string.filter_all)) },
                     modifier = Modifier.testTag("library_filter_all")
                 )
+
+                ClipCategory.entries.forEach { category ->
+                    val count = categoryCounts[category.id] ?: 0
+                    FilterChip(
+                        selected = filterCategoryId == category.id,
+                        onClick = {
+                            onFilterCategorySelected(
+                                if (filterCategoryId == category.id) null else category.id
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Folder,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = {
+                            Text(if (count > 0) "${category.labelFr} ($count)" else category.labelFr)
+                        },
+                        modifier = Modifier.testTag("library_category_${category.id}")
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // Dialect Region Filter Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 DialectRegion.entries.forEach { region ->
                     FilterChip(
                         selected = filterDialectId == region.id,
@@ -193,12 +267,16 @@ fun LibraryScreen(
                             )
                         },
                         label = { Text(region.labelFr) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
                         modifier = Modifier.testTag("library_filter_${region.id}")
                     )
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             if (filteredClips.isEmpty()) {
                 Box(
@@ -228,7 +306,7 @@ fun LibraryScreen(
                             text = if (clips.isEmpty()) {
                                 stringResource(R.string.library_empty_title)
                             } else {
-                                "Aucun résultat"
+                                "Aucun extrait trouvé"
                             },
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
@@ -237,7 +315,7 @@ fun LibraryScreen(
                             text = if (clips.isEmpty()) {
                                 stringResource(R.string.library_empty_body)
                             } else {
-                                "Essayez un autre mot-clé ou réinitialisez le filtre."
+                                "Essayez un autre mot-clé, dossier ou filtre."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -264,11 +342,14 @@ fun LibraryScreen(
                         LibraryClipCard(
                             clip = clip,
                             playbackState = playbackState,
+                            onToggleFavorite = { onToggleFavorite(clip) },
+                            onOpenMoveFolder = { clipToMove = clip },
                             onTogglePlay = { onTogglePlay(clip) },
                             onSeek = { fraction -> onSeek(clip, fraction) },
                             onShare = { onShareClip(clip) },
                             onSaveToMusic = { onSaveClipToMusic(clip) },
                             onExportAs = { onExportClipAs(clip) },
+                            onCreateVideo = { onCreateVideo(clip) },
                             onReuse = { onReuseClip(clip) },
                             onRename = { clipToRename = clip },
                             onDelete = { clipToDelete = clip }
@@ -287,6 +368,17 @@ fun LibraryScreen(
                 clipToRename = null
             },
             onDismiss = { clipToRename = null }
+        )
+    }
+
+    clipToMove?.let { clip ->
+        MoveCategoryDialog(
+            currentCategory = ClipCategory.fromId(clip.category),
+            onSelect = { target ->
+                onMoveToCategory(clip, target)
+                clipToMove = null
+            },
+            onDismiss = { clipToMove = null }
         )
     }
 
@@ -325,11 +417,14 @@ fun LibraryScreen(
 private fun LibraryClipCard(
     clip: AudioClipEntity,
     playbackState: PlaybackState,
+    onToggleFavorite: () -> Unit,
+    onOpenMoveFolder: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Float) -> Unit,
     onShare: () -> Unit,
     onSaveToMusic: () -> Unit,
     onExportAs: () -> Unit,
+    onCreateVideo: () -> Unit,
     onReuse: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit
@@ -342,6 +437,8 @@ private fun LibraryClipCard(
     val voice = DarijaCatalog.voiceById(clip.voiceId)
     val dialect = DialectRegion.fromId(clip.dialectId)
     val tone = SpeechTone.fromId(clip.toneId)
+    val sourceKind = ClipSourceKind.fromId(clip.sourceKind)
+    val category = ClipCategory.fromId(clip.category)
     val bars = remember(clip.waveformCsv) { WavAudioUtils.parseWaveform(clip.waveformCsv) }
     val dateLabel = remember(clip.createdAt) {
         SimpleDateFormat("dd MMM · HH:mm", Locale.FRENCH).format(Date(clip.createdAt))
@@ -365,7 +462,7 @@ private fun LibraryClipCard(
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -373,30 +470,106 @@ private fun LibraryClipCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = clip.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = when (sourceKind) {
+                                ClipSourceKind.MIC_RECORDING -> MaterialTheme.colorScheme.tertiaryContainer
+                                ClipSourceKind.LOCAL_TTS -> MaterialTheme.colorScheme.secondaryContainer
+                                ClipSourceKind.AI_TTS -> MaterialTheme.colorScheme.primaryContainer
+                            }
+                        ) {
+                            Text(
+                                text = sourceKind.labelFr,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when (sourceKind) {
+                                    ClipSourceKind.MIC_RECORDING -> MaterialTheme.colorScheme.onTertiaryContainer
+                                    ClipSourceKind.LOCAL_TTS -> MaterialTheme.colorScheme.onSecondaryContainer
+                                    ClipSourceKind.AI_TTS -> MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     Text(
-                        text = clip.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${voice.displayName} · ${dialect.labelFr} · ${tone.labelFr} · $dateLabel",
+                        text = if (sourceKind == ClipSourceKind.MIC_RECORDING) {
+                            "Micro · ${dialect.labelFr} · $dateLabel"
+                        } else {
+                            "${voice.displayName} · ${dialect.labelFr} · ${tone.labelFr} · $dateLabel"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(
-                    onClick = onRename,
-                    modifier = Modifier.testTag("rename_clip_${clip.id}")
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.testTag("favorite_clip_${clip.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (clip.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                            contentDescription = if (clip.isFavorite) "Retirer des favoris" else "Ajouter aux favoris",
+                            tint = if (clip.isFavorite) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onRename,
+                        modifier = Modifier.testTag("rename_clip_${clip.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = stringResource(R.string.action_rename),
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+            }
+
+            // Tappable Category Folder Pill
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    onClick = onOpenMoveFolder,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.testTag("move_category_${clip.id}")
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = stringResource(R.string.action_rename),
-                        modifier = Modifier.size(19.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Folder,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = category.labelFr,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -468,7 +641,6 @@ private fun LibraryClipCard(
                 }
             }
 
-            // Secondary Icon Action Bar (all IconButtons keep >= 48dp touch targets)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -476,13 +648,24 @@ private fun LibraryClipCard(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconButton(
+                        onClick = onCreateVideo,
+                        modifier = Modifier.testTag("video_clip_${clip.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MovieCreation,
+                            contentDescription = "Créer vidéo Reel MP4",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    IconButton(
                         onClick = onShare,
                         modifier = Modifier.testTag("share_clip_${clip.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Share,
-                            contentDescription = stringResource(R.string.cd_share_clip),
-                            tint = MaterialTheme.colorScheme.primary,
+                            contentDescription = "Partager en M4A compact",
+                            tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -492,7 +675,7 @@ private fun LibraryClipCard(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.SaveAlt,
-                            contentDescription = stringResource(R.string.action_save_downloads),
+                            contentDescription = "Sauvegarder en M4A compact",
                             tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -564,6 +747,67 @@ private fun RenameClipDialog(
                 Text("Enregistrer")
             }
         },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    )
+}
+
+@Composable
+private fun MoveCategoryDialog(
+    currentCategory: ClipCategory,
+    onSelect: (ClipCategory) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Déplacer vers un dossier") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClipCategory.entries.forEach { category ->
+                    val isCurrent = category == currentCategory
+                    Surface(
+                        onClick = { onSelect(category) },
+                        shape = MaterialTheme.shapes.medium,
+                        color = if (isCurrent) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Folder,
+                                contentDescription = null,
+                                tint = if (isCurrent) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.secondary
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = category.labelFr,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isCurrent) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.action_cancel))

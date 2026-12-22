@@ -1,5 +1,6 @@
 package com.example
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -9,16 +10,23 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MovieCreation
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -45,13 +53,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.app.configureAppCheck
 import com.example.data.audio.AudioExporter
+import com.example.data.audio.VideoExporter
 import com.example.data.model.AudioClipEntity
+import com.example.data.model.ExportFormat
+import com.example.ui.components.CreatorProfileSheet
+import com.example.ui.components.DockedAudioPlayerBar
+import com.example.ui.components.ExpandedAudioPlayerSheet
 import com.example.ui.components.VoiceSelectorSheet
+import com.example.ui.screens.HookAssistantScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.StudioScreen
+import com.example.ui.screens.VideoStudioScreen
+import com.example.ui.screens.VocalRecorderScreen
 import com.example.ui.state.AppTab
 import com.example.ui.theme.SawtDZTheme
 import com.example.ui.viewmodel.SawtDzViewModel
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,22 +101,65 @@ private fun SawtDzAppRoot(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val recordingState by viewModel.recordingState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var pendingExportClip by remember { mutableStateOf<AudioClipEntity?>(null) }
-    val createWavLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("audio/wav")
-    ) { targetUri ->
-        val clip = pendingExportClip
-        pendingExportClip = null
-        if (targetUri != null && clip != null) {
-            viewModel.exportClipToUri(clip, targetUri)
+    var pendingExportClip by remember { mutableStateOf<Pair<AudioClipEntity, ExportFormat>?>(null) }
+    var pendingExportVideo by remember { mutableStateOf<File?>(null) }
+    var showPlayerSheet by remember { mutableStateOf(false) }
+
+    val activeClip = remember(playbackState.activeClipId, uiState.clips) {
+        playbackState.activeClipId?.let { id ->
+            uiState.clips.firstOrNull { it.id == id }
         }
     }
 
-    val launchExportAs: (AudioClipEntity) -> Unit = { clip ->
-        pendingExportClip = clip
-        createWavLauncher.launch(AudioExporter.buildExportFileName(clip))
+    val createM4aLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(ExportFormat.M4A.mimeType)
+    ) { targetUri ->
+        val pending = pendingExportClip
+        pendingExportClip = null
+        if (targetUri != null && pending != null) {
+            viewModel.exportClipToUri(pending.first, targetUri, pending.second)
+        }
+    }
+
+    val createWavLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(ExportFormat.WAV.mimeType)
+    ) { targetUri ->
+        val pending = pendingExportClip
+        pendingExportClip = null
+        if (targetUri != null && pending != null) {
+            viewModel.exportClipToUri(pending.first, targetUri, pending.second)
+        }
+    }
+
+    val launchExportAs: (AudioClipEntity, ExportFormat) -> Unit = { clip, format ->
+        pendingExportClip = clip to format
+        val fileName = AudioExporter.buildExportFileName(clip, format)
+        if (format == ExportFormat.M4A) {
+            createM4aLauncher.launch(fileName)
+        } else {
+            createWavLauncher.launch(fileName)
+        }
+    }
+
+    val createMp4Launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(VideoExporter.MIME_MP4)
+    ) { targetUri ->
+        val videoFile = pendingExportVideo
+        pendingExportVideo = null
+        if (targetUri != null && videoFile != null) {
+            viewModel.exportGeneratedVideoToUri(videoFile, targetUri)
+        }
+    }
+
+    val saveSmart: (AudioClipEntity, ExportFormat) -> Unit = { clip, format ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            viewModel.saveClipToMusic(clip, format)
+        } else {
+            launchExportAs(clip, format)
+        }
     }
 
     LaunchedEffect(uiState.toastMessage) {
@@ -117,7 +177,7 @@ private fun SawtDzAppRoot(
         }
     }
 
-    BackHandler(enabled = uiState.activeTab == AppTab.LIBRARY) {
+    BackHandler(enabled = uiState.activeTab != AppTab.STUDIO) {
         viewModel.selectTab(AppTab.STUDIO)
     }
 
@@ -130,49 +190,126 @@ private fun SawtDzAppRoot(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (!useNavRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
-                        NavigationBarItem(
-                            selected = uiState.activeTab == AppTab.STUDIO,
-                            onClick = { viewModel.selectTab(AppTab.STUDIO) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (uiState.activeTab == AppTab.STUDIO) {
-                                        Icons.Rounded.GraphicEq
-                                    } else {
-                                        Icons.Outlined.GraphicEq
-                                    },
-                                    contentDescription = stringResource(R.string.nav_studio)
-                                )
-                            },
-                            label = { Text(stringResource(R.string.nav_studio)) },
-                            modifier = Modifier.testTag("nav_studio_tab")
+                    Column {
+                        DockedAudioPlayerBar(
+                            clip = activeClip,
+                            playbackState = playbackState,
+                            onExpand = { showPlayerSheet = true },
+                            onTogglePlayPause = { activeClip?.let { viewModel.togglePlayClip(it) } },
+                            onSaveWav = { clip -> saveSmart(clip, ExportFormat.M4A) },
+                            onClose = {
+                                showPlayerSheet = false
+                                viewModel.stopPlayback()
+                            }
                         )
-                        NavigationBarItem(
-                            selected = uiState.activeTab == AppTab.LIBRARY,
-                            onClick = { viewModel.selectTab(AppTab.LIBRARY) },
-                            icon = {
-                                BadgedBox(
-                                    badge = {
-                                        if (uiState.clips.isNotEmpty()) {
-                                            Badge { Text("${uiState.clips.size}") }
-                                        }
-                                    }
-                                ) {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            NavigationBarItem(
+                                selected = uiState.activeTab == AppTab.STUDIO,
+                                onClick = { viewModel.selectTab(AppTab.STUDIO) },
+                                icon = {
                                     Icon(
-                                        imageVector = if (uiState.activeTab == AppTab.LIBRARY) {
-                                            Icons.Rounded.LibraryMusic
+                                        imageVector = if (uiState.activeTab == AppTab.STUDIO) {
+                                            Icons.Rounded.GraphicEq
                                         } else {
-                                            Icons.Outlined.LibraryMusic
+                                            Icons.Outlined.GraphicEq
                                         },
-                                        contentDescription = stringResource(R.string.nav_library)
+                                        contentDescription = stringResource(R.string.nav_studio)
                                     )
-                                }
-                            },
-                            label = { Text(stringResource(R.string.nav_library)) },
-                            modifier = Modifier.testTag("nav_library_tab")
-                        )
+                                },
+                                label = { Text(stringResource(R.string.nav_studio)) },
+                                modifier = Modifier.testTag("nav_studio_tab")
+                            )
+                            NavigationBarItem(
+                                selected = uiState.activeTab == AppTab.HOOKS,
+                                onClick = { viewModel.selectTab(AppTab.HOOKS) },
+                                icon = {
+                                    BadgedBox(
+                                        badge = {
+                                            if (uiState.savedHooks.isNotEmpty()) {
+                                                Badge { Text("${uiState.savedHooks.size}") }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (uiState.activeTab == AppTab.HOOKS) {
+                                                Icons.Rounded.AutoAwesome
+                                            } else {
+                                                Icons.Outlined.AutoAwesome
+                                            },
+                                            contentDescription = stringResource(R.string.nav_hooks)
+                                        )
+                                    }
+                                },
+                                label = { Text(stringResource(R.string.nav_hooks)) },
+                                modifier = Modifier.testTag("nav_hooks_tab")
+                            )
+                            NavigationBarItem(
+                                selected = uiState.activeTab == AppTab.VOCAL,
+                                onClick = { viewModel.selectTab(AppTab.VOCAL) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (uiState.activeTab == AppTab.VOCAL) {
+                                            Icons.Rounded.Mic
+                                        } else {
+                                            Icons.Outlined.Mic
+                                        },
+                                        contentDescription = stringResource(R.string.nav_vocal)
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.nav_vocal)) },
+                                modifier = Modifier.testTag("nav_vocal_tab")
+                            )
+                            NavigationBarItem(
+                                selected = uiState.activeTab == AppTab.VIDEO,
+                                onClick = { viewModel.selectTab(AppTab.VIDEO) },
+                                icon = {
+                                    BadgedBox(
+                                        badge = {
+                                            if (uiState.savedVideos.isNotEmpty()) {
+                                                Badge { Text("${uiState.savedVideos.size}") }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (uiState.activeTab == AppTab.VIDEO) {
+                                                Icons.Rounded.MovieCreation
+                                            } else {
+                                                Icons.Outlined.MovieCreation
+                                            },
+                                            contentDescription = stringResource(R.string.nav_video)
+                                        )
+                                    }
+                                },
+                                label = { Text(stringResource(R.string.nav_video)) },
+                                modifier = Modifier.testTag("nav_video_tab")
+                            )
+                            NavigationBarItem(
+                                selected = uiState.activeTab == AppTab.LIBRARY,
+                                onClick = { viewModel.selectTab(AppTab.LIBRARY) },
+                                icon = {
+                                    BadgedBox(
+                                        badge = {
+                                            if (uiState.clips.isNotEmpty()) {
+                                                Badge { Text("${uiState.clips.size}") }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (uiState.activeTab == AppTab.LIBRARY) {
+                                                Icons.Rounded.LibraryMusic
+                                            } else {
+                                                Icons.Outlined.LibraryMusic
+                                            },
+                                            contentDescription = stringResource(R.string.nav_library)
+                                        )
+                                    }
+                                },
+                                label = { Text(stringResource(R.string.nav_library)) },
+                                modifier = Modifier.testTag("nav_library_tab")
+                            )
+                        }
                     }
                 }
             }
@@ -203,6 +340,70 @@ private fun SawtDzAppRoot(
                             modifier = Modifier.testTag("nav_studio_rail")
                         )
                         NavigationRailItem(
+                            selected = uiState.activeTab == AppTab.HOOKS,
+                            onClick = { viewModel.selectTab(AppTab.HOOKS) },
+                            icon = {
+                                BadgedBox(
+                                    badge = {
+                                        if (uiState.savedHooks.isNotEmpty()) {
+                                            Badge { Text("${uiState.savedHooks.size}") }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (uiState.activeTab == AppTab.HOOKS) {
+                                            Icons.Rounded.AutoAwesome
+                                        } else {
+                                            Icons.Outlined.AutoAwesome
+                                        },
+                                        contentDescription = stringResource(R.string.nav_hooks)
+                                    )
+                                }
+                            },
+                            label = { Text(stringResource(R.string.nav_hooks)) },
+                            modifier = Modifier.testTag("nav_hooks_rail")
+                        )
+                        NavigationRailItem(
+                            selected = uiState.activeTab == AppTab.VOCAL,
+                            onClick = { viewModel.selectTab(AppTab.VOCAL) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (uiState.activeTab == AppTab.VOCAL) {
+                                        Icons.Rounded.Mic
+                                    } else {
+                                        Icons.Outlined.Mic
+                                    },
+                                    contentDescription = stringResource(R.string.nav_vocal)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_vocal)) },
+                            modifier = Modifier.testTag("nav_vocal_rail")
+                        )
+                        NavigationRailItem(
+                            selected = uiState.activeTab == AppTab.VIDEO,
+                            onClick = { viewModel.selectTab(AppTab.VIDEO) },
+                            icon = {
+                                BadgedBox(
+                                    badge = {
+                                        if (uiState.savedVideos.isNotEmpty()) {
+                                            Badge { Text("${uiState.savedVideos.size}") }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (uiState.activeTab == AppTab.VIDEO) {
+                                            Icons.Rounded.MovieCreation
+                                        } else {
+                                            Icons.Outlined.MovieCreation
+                                        },
+                                        contentDescription = stringResource(R.string.nav_video)
+                                    )
+                                }
+                            },
+                            label = { Text(stringResource(R.string.nav_video)) },
+                            modifier = Modifier.testTag("nav_video_rail")
+                        )
+                        NavigationRailItem(
                             selected = uiState.activeTab == AppTab.LIBRARY,
                             onClick = { viewModel.selectTab(AppTab.LIBRARY) },
                             icon = {
@@ -229,51 +430,215 @@ private fun SawtDzAppRoot(
                     }
                 }
 
-                when (uiState.activeTab) {
-                    AppTab.STUDIO -> StudioScreen(
-                        uiState = uiState,
-                        playbackState = playbackState,
-                        isDarkTheme = isDarkTheme,
-                        onToggleTheme = { viewModel.setDarkTheme(!isDarkTheme) },
-                        onSourceTextChanged = viewModel::onSourceTextChanged,
-                        onDarijaArabicChanged = viewModel::onDarijaArabicChanged,
-                        onClipTitleChanged = viewModel::onClipTitleChanged,
-                        onClearText = viewModel::clearSourceText,
-                        onApplyPreset = viewModel::applyPreset,
-                        onOpenVoiceSheet = { viewModel.setVoiceSheetVisible(true) },
-                        onAdaptClicked = viewModel::adaptTextToDarija,
-                        onAdaptAndSpeakClicked = viewModel::adaptAndGenerateSpeech,
-                        onSpeakDirectClicked = viewModel::generateSpeechDirect,
-                        onTogglePlay = viewModel::togglePlayClip,
-                        onSeek = viewModel::seekClip,
-                        onShareClip = viewModel::shareClip,
-                        onSaveClipToMusic = viewModel::saveClipToMusic,
-                        onExportClipAs = launchExportAs,
-                        onCopiedNotice = viewModel::showMessage,
-                        modifier = Modifier.weight(1f)
-                    )
+                Column(modifier = Modifier.weight(1f)) {
+                    when (uiState.activeTab) {
+                        AppTab.STUDIO -> StudioScreen(
+                            uiState = uiState,
+                            playbackState = playbackState,
+                            isDarkTheme = isDarkTheme,
+                            onToggleTheme = { viewModel.setDarkTheme(!isDarkTheme) },
+                            onSourceTextChanged = viewModel::onSourceTextChanged,
+                            onDarijaArabicChanged = viewModel::onDarijaArabicChanged,
+                            onClipTitleChanged = viewModel::onClipTitleChanged,
+                            onClearText = viewModel::clearSourceText,
+                            onApplyPreset = viewModel::applyPreset,
+                            onOpenVoiceSheet = { viewModel.setVoiceSheetVisible(true) },
+                            onSelectVoiceGender = viewModel::selectVoiceGender,
+                            onSelectVoice = viewModel::selectVoice,
+                            onSelectTone = viewModel::selectTone,
+                            onSelectPace = viewModel::selectPace,
+                            onSelectCategory = viewModel::selectCategory,
+                            onAppendTag = viewModel::appendExpressiveTag,
+                            onSelectEngineMode = viewModel::selectEngineMode,
+                            onAdaptClicked = viewModel::adaptTextToDarija,
+                            onAdaptAndSpeakClicked = viewModel::adaptAndGenerateSpeech,
+                            onSpeakDirectClicked = viewModel::generateSpeechDirect,
+                            onTogglePlay = viewModel::togglePlayClip,
+                            onSeek = viewModel::seekClip,
+                            onShareClip = { clip -> viewModel.shareClip(clip, ExportFormat.M4A) },
+                            onSaveClipToMusic = { clip -> saveSmart(clip, ExportFormat.M4A) },
+                            onExportClipAs = { clip -> launchExportAs(clip, ExportFormat.M4A) },
+                            onCreateVideo = viewModel::openReelCreator,
+                            onCopiedNotice = viewModel::showMessage,
+                            modifier = Modifier.weight(1f)
+                        )
 
-                    AppTab.LIBRARY -> LibraryScreen(
-                        clips = uiState.clips,
-                        searchQuery = uiState.searchQuery,
-                        filterDialectId = uiState.filterDialectId,
-                        playbackState = playbackState,
-                        onSearchQueryChanged = viewModel::onSearchQueryChanged,
-                        onFilterDialectSelected = viewModel::onFilterDialectSelected,
-                        onTogglePlay = viewModel::togglePlayClip,
-                        onSeek = viewModel::seekClip,
-                        onShareClip = viewModel::shareClip,
-                        onSaveClipToMusic = viewModel::saveClipToMusic,
-                        onExportClipAs = launchExportAs,
-                        onReuseClip = viewModel::loadClipIntoStudio,
-                        onRenameClip = viewModel::renameClip,
-                        onDeleteClip = viewModel::deleteClip,
-                        onGoToStudio = { viewModel.selectTab(AppTab.STUDIO) },
-                        modifier = Modifier.weight(1f)
-                    )
+                        AppTab.HOOKS -> HookAssistantScreen(
+                            topic = uiState.hookTopic,
+                            selectedNiche = uiState.hookNiche,
+                            selectedPlatform = uiState.hookPlatform,
+                            selectedGoal = uiState.hookGoal,
+                            selectedDialect = uiState.selectedDialect,
+                            selectedAngle = uiState.hookAngle,
+                            selectedDuration = uiState.selectedReelDuration,
+                            phase = uiState.hookAssistantPhase,
+                            strategyNoteFr = uiState.hookStrategyNote,
+                            generatedHooks = uiState.generatedSmartHooks,
+                            refinementCount = uiState.hookRefinementCount,
+                            activeScriptKit = uiState.activeScriptKit,
+                            isGeneratingScriptKit = uiState.isGeneratingScriptKit,
+                            expressPipeline = uiState.expressPipeline,
+                            savedHooks = uiState.savedHooks,
+                            clips = uiState.clips,
+                            weeklyPlan = uiState.weeklyPlan,
+                            weeklyStreakCount = uiState.weeklyStreakCount,
+                            isGeneratingWeeklyPlan = uiState.isGeneratingWeeklyPlan,
+                            weeklyPlanError = uiState.weeklyPlanError,
+                            onTopicChanged = viewModel::onHookTopicChanged,
+                            onSelectNiche = viewModel::selectHookNiche,
+                            onSelectPlatform = viewModel::selectHookPlatform,
+                            onSelectGoal = viewModel::selectHookGoal,
+                            onSelectDialect = viewModel::selectDialect,
+                            onSelectAngle = viewModel::selectHookAngle,
+                            onSelectDuration = viewModel::selectReelDuration,
+                            onImportClipContext = viewModel::importClipContextToHooks,
+                            onGenerateHooks = viewModel::generateSmartHooks,
+                            onRefineHooks = viewModel::refineSmartHooks,
+                            onResetSession = viewModel::resetHookSession,
+                            onToggleSaveHook = viewModel::toggleSaveSmartHook,
+                            onDeleteSavedHook = viewModel::deleteSavedHook,
+                            onUseHookInStudio = viewModel::sendHookToStudio,
+                            onUseHookInVideo = viewModel::sendHookToVideo,
+                            onGenerateFullScript = viewModel::generateScriptKitForHook,
+                            onExpressCreateReel = viewModel::runExpressHookToReel,
+                            onCancelExpressPipeline = viewModel::cancelExpressPipeline,
+                            onDismissScriptKit = viewModel::clearActiveScriptKit,
+                            onSendScriptKitToStudio = viewModel::sendScriptKitToStudio,
+                            onGenerateWeeklyPlan = viewModel::generateWeeklyReelPlan,
+                            onToggleWeeklyDayCompleted = viewModel::toggleWeeklyDayCompleted,
+                            onOpenCreatorProfile = { viewModel.setCreatorProfileSheetVisible(true) },
+                            onCopiedNotice = viewModel::showMessage,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        AppTab.VOCAL -> VocalRecorderScreen(
+                            uiState = uiState,
+                            recordingState = recordingState,
+                            playbackState = playbackState,
+                            onVocalTitleChanged = viewModel::onVocalTitleChanged,
+                            onVocalNoteChanged = viewModel::onVocalNoteChanged,
+                            onSelectEffect = viewModel::selectVocalEffect,
+                            onSelectCategory = viewModel::selectVocalCategory,
+                            onStartRecording = viewModel::startVocalRecording,
+                            onStopAndSave = viewModel::stopAndSaveVocalRecording,
+                            onCancelRecording = viewModel::cancelVocalRecording,
+                            onTogglePlay = viewModel::togglePlayClip,
+                            onSeek = viewModel::seekClip,
+                            onShareClip = { clip -> viewModel.shareClip(clip, ExportFormat.M4A) },
+                            onSaveClipToMusic = { clip -> saveSmart(clip, ExportFormat.M4A) },
+                            onExportClipAs = { clip -> launchExportAs(clip, ExportFormat.M4A) },
+                            onCreateVideo = viewModel::openReelCreator,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        AppTab.VIDEO -> VideoStudioScreen(
+                            clips = uiState.clips,
+                            selectedClipId = uiState.reelSelectedClipId,
+                            savedVideos = uiState.savedVideos,
+                            playbackState = playbackState,
+                            isRendering = uiState.isRenderingVideo,
+                            renderProgress = uiState.videoRenderProgress,
+                            generatedVideoFile = uiState.generatedVideoFile,
+                            videoError = uiState.videoError,
+                            aiHooksByClipId = uiState.aiHooksByClipId,
+                            isGeneratingHooks = uiState.isGeneratingHooks,
+                            onGenerateAiHooks = viewModel::generateAiViralHooks,
+                            externalHookOverride = uiState.pendingVideoHookOverride,
+                            onConsumeExternalHookOverride = viewModel::consumePendingVideoHookOverride,
+                            activePublicationKit = uiState.activePublicationKit,
+                            isGeneratingPublicationKit = uiState.isGeneratingPublicationKit,
+                            onGeneratePublicationKit = viewModel::generatePublicationKitForClip,
+                            onCopiedNotice = viewModel::showMessage,
+                            onSelectClip = viewModel::selectReelClip,
+                            onTogglePlayClip = viewModel::togglePlayClip,
+                            onGenerateVideo = viewModel::generateReelVideo,
+                            onCancelRender = viewModel::cancelReelVideoRender,
+                            onResetGenerated = viewModel::resetGeneratedVideo,
+                            onShareVideo = viewModel::shareGeneratedVideo,
+                            onSaveVideoToGallery = { file, clip, ratio ->
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    viewModel.saveGeneratedVideoToGallery(file, clip, ratio)
+                                } else {
+                                    pendingExportVideo = file
+                                    val name = if (clip != null) VideoExporter.buildVideoFileName(clip, ratio) else file.name
+                                    createMp4Launcher.launch(name)
+                                }
+                            },
+                            onExportVideoAs = { file, clip, ratio ->
+                                pendingExportVideo = file
+                                val name = if (clip != null) VideoExporter.buildVideoFileName(clip, ratio) else file.name
+                                createMp4Launcher.launch(name)
+                            },
+                            onDeleteSavedVideo = viewModel::deleteSavedVideo,
+                            onGoToStudio = { viewModel.selectTab(AppTab.STUDIO) },
+                            onGoToVocal = { viewModel.selectTab(AppTab.VOCAL) },
+                            creatorProfile = uiState.creatorProfile,
+                            onOpenCreatorProfile = { viewModel.setCreatorProfileSheetVisible(true) },
+                            isPreparingMixPreview = uiState.isPreparingMixPreview,
+                            isMixPreviewPlaying = playbackState.activeClipId == SawtDzViewModel.MIX_PREVIEW_CLIP_ID && playbackState.isPlaying,
+                            onTogglePreviewMix = viewModel::togglePreviewMixedAudio,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        AppTab.LIBRARY -> LibraryScreen(
+                            clips = uiState.clips,
+                            searchQuery = uiState.searchQuery,
+                            filterDialectId = uiState.filterDialectId,
+                            filterCategoryId = uiState.filterCategoryId,
+                            filterFavoritesOnly = uiState.filterFavoritesOnly,
+                            playbackState = playbackState,
+                            onSearchQueryChanged = viewModel::onSearchQueryChanged,
+                            onFilterDialectSelected = viewModel::onFilterDialectSelected,
+                            onFilterCategorySelected = viewModel::onFilterCategorySelected,
+                            onToggleFavoritesFilter = viewModel::toggleFavoritesFilter,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onMoveToCategory = viewModel::moveClipToCategory,
+                            onTogglePlay = viewModel::togglePlayClip,
+                            onSeek = viewModel::seekClip,
+                            onShareClip = { clip -> viewModel.shareClip(clip, ExportFormat.M4A) },
+                            onSaveClipToMusic = { clip -> saveSmart(clip, ExportFormat.M4A) },
+                            onExportClipAs = { clip -> launchExportAs(clip, ExportFormat.M4A) },
+                            onCreateVideo = viewModel::openReelCreator,
+                            onReuseClip = viewModel::loadClipIntoStudio,
+                            onRenameClip = viewModel::renameClip,
+                            onDeleteClip = viewModel::deleteClip,
+                            onGoToStudio = { viewModel.selectTab(AppTab.STUDIO) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (useNavRail) {
+                        DockedAudioPlayerBar(
+                            clip = activeClip,
+                            playbackState = playbackState,
+                            onExpand = { showPlayerSheet = true },
+                            onTogglePlayPause = { activeClip?.let { viewModel.togglePlayClip(it) } },
+                            onSaveWav = { clip -> saveSmart(clip, ExportFormat.M4A) },
+                            onClose = {
+                                showPlayerSheet = false
+                                viewModel.stopPlayback()
+                            }
+                        )
+                    }
                 }
             }
         }
+    }
+
+    if (showPlayerSheet && activeClip != null) {
+        ExpandedAudioPlayerSheet(
+            clip = activeClip,
+            playbackState = playbackState,
+            onTogglePlayPause = { viewModel.togglePlayClip(activeClip) },
+            onSkipBy = viewModel::skipActiveClip,
+            onSeek = { fraction -> viewModel.seekClip(activeClip, fraction) },
+            onSpeedSelected = viewModel::setPlaybackSpeed,
+            onSaveToMusic = saveSmart,
+            onExportAs = launchExportAs,
+            onShare = viewModel::shareClip,
+            onCreateVideo = viewModel::openReelCreator,
+            onDismiss = { showPlayerSheet = false }
+        )
     }
 
     if (uiState.showVoiceSheet) {
@@ -285,6 +650,14 @@ private fun SawtDzAppRoot(
             onSelectDialect = viewModel::selectDialect,
             onSelectTone = viewModel::selectTone,
             onDismiss = { viewModel.setVoiceSheetVisible(false) }
+        )
+    }
+
+    if (uiState.showCreatorProfileSheet) {
+        CreatorProfileSheet(
+            profile = uiState.creatorProfile,
+            onSave = viewModel::saveCreatorProfile,
+            onDismiss = { viewModel.setCreatorProfileSheetVisible(false) }
         )
     }
 }

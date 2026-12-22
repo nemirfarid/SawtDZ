@@ -5,6 +5,8 @@ import android.util.Log
 import com.example.data.audio.ParsedAudio
 import com.example.data.audio.WavAudioUtils
 import com.example.data.model.AudioClipEntity
+import com.example.data.model.ClipCategory
+import com.example.data.model.ClipSourceKind
 import com.example.data.model.DialectRegion
 import com.example.data.model.SpeechTone
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +33,9 @@ class AudioClipRepository(
         voiceId: String,
         dialect: DialectRegion,
         tone: SpeechTone,
-        parsedAudio: ParsedAudio
+        parsedAudio: ParsedAudio,
+        sourceKind: ClipSourceKind = ClipSourceKind.AI_TTS,
+        category: ClipCategory = ClipCategory.REELS
     ): AudioClipEntity = withContext(Dispatchers.IO) {
         val fileName = "${WavAudioUtils.sanitizeFileName(title)}_${UUID.randomUUID().toString().take(8)}.wav"
         val audioFile = File(clipsDir, fileName)
@@ -50,6 +54,9 @@ class AudioClipRepository(
             fileSizeBytes = parsedAudio.wavBytes.size.toLong(),
             sampleRateHz = parsedAudio.sampleRateHz,
             waveformCsv = WavAudioUtils.serializeWaveform(parsedAudio.waveformBars),
+            sourceKind = sourceKind.id,
+            isFavorite = false,
+            category = category.id,
             createdAt = System.currentTimeMillis()
         )
         val id = dao.insert(entity)
@@ -61,6 +68,14 @@ class AudioClipRepository(
         if (clean.isNotEmpty()) {
             dao.updateTitle(id, clean)
         }
+    }
+
+    suspend fun setFavorite(id: Long, isFavorite: Boolean) = withContext(Dispatchers.IO) {
+        dao.updateFavorite(id, isFavorite)
+    }
+
+    suspend fun updateCategory(id: Long, category: ClipCategory) = withContext(Dispatchers.IO) {
+        dao.updateCategory(id, category.id)
     }
 
     suspend fun deleteClip(clip: AudioClipEntity) = withContext(Dispatchers.IO) {

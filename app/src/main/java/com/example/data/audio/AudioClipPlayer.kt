@@ -20,6 +20,7 @@ data class PlaybackState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val playbackSpeed: Float = 1.0f,
     val errorMessage: String? = null
 )
 
@@ -82,6 +83,7 @@ class AudioClipPlayer {
                     true
                 }
                 prepare()
+                applySpeed(this, _state.value.playbackSpeed)
                 start()
             }
             mediaPlayer = player
@@ -91,6 +93,7 @@ class AudioClipPlayer {
                 isPlaying = true,
                 positionMs = 0L,
                 durationMs = realDuration,
+                playbackSpeed = _state.value.playbackSpeed,
                 errorMessage = null
             )
             startProgressUpdates()
@@ -118,6 +121,40 @@ class AudioClipPlayer {
         }
     }
 
+    fun skipBy(deltaMs: Long) {
+        val player = mediaPlayer ?: return
+        val duration = player.duration.toLong().coerceAtLeast(0L)
+        if (duration <= 0L) return
+        val currentMs = player.currentPosition.toLong()
+        val targetMs = (currentMs + deltaMs).coerceIn(0L, duration)
+        try {
+            player.seekTo(targetMs.toInt())
+            _state.value = _state.value.copy(positionMs = targetMs)
+        } catch (e: Exception) {
+            Log.w(TAG, "Skip failed", e)
+        }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        _state.value = _state.value.copy(playbackSpeed = clamped)
+        val player = mediaPlayer ?: return
+        applySpeed(player, clamped)
+    }
+
+    private fun applySpeed(player: MediaPlayer, speed: Float) {
+        try {
+            val wasPlaying = player.isPlaying
+            val params = player.playbackParams.apply { setSpeed(speed) }
+            player.playbackParams = params
+            if (!wasPlaying) {
+                player.pause()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to apply playback speed $speed", e)
+        }
+    }
+
     fun pause() {
         try {
             mediaPlayer?.pause()
@@ -130,7 +167,10 @@ class AudioClipPlayer {
 
     private fun resume() {
         try {
-            mediaPlayer?.start()
+            mediaPlayer?.let {
+                applySpeed(it, _state.value.playbackSpeed)
+                it.start()
+            }
             _state.value = _state.value.copy(isPlaying = true, errorMessage = null)
             startProgressUpdates()
         } catch (e: Exception) {

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -49,6 +50,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -56,6 +59,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -79,10 +85,15 @@ import com.example.R
 import com.example.data.audio.PlaybackState
 import com.example.data.audio.WavAudioUtils
 import com.example.data.model.AudioClipEntity
+import com.example.data.model.ClipCategory
 import com.example.data.model.DarijaCatalog
+import com.example.data.model.DarijaVoice
+import com.example.data.model.DeliveryPace
 import com.example.data.model.DialectRegion
 import com.example.data.model.SpeechTone
 import com.example.data.model.StudioPreset
+import com.example.data.model.VoiceEngineMode
+import com.example.data.model.VoiceGender
 import com.example.ui.components.AnimatedGeneratingWaveform
 import com.example.ui.components.InteractiveWaveform
 import com.example.ui.state.SawtDzUiState
@@ -105,6 +116,13 @@ fun StudioScreen(
     onClearText: () -> Unit,
     onApplyPreset: (StudioPreset) -> Unit,
     onOpenVoiceSheet: () -> Unit,
+    onSelectVoiceGender: (VoiceGender) -> Unit,
+    onSelectVoice: (DarijaVoice) -> Unit,
+    onSelectTone: (SpeechTone) -> Unit,
+    onSelectPace: (DeliveryPace) -> Unit,
+    onSelectCategory: (ClipCategory) -> Unit,
+    onAppendTag: (String) -> Unit,
+    onSelectEngineMode: (VoiceEngineMode) -> Unit,
     onAdaptClicked: () -> Unit,
     onAdaptAndSpeakClicked: () -> Unit,
     onSpeakDirectClicked: () -> Unit,
@@ -113,6 +131,7 @@ fun StudioScreen(
     onShareClip: (AudioClipEntity) -> Unit,
     onSaveClipToMusic: (AudioClipEntity) -> Unit,
     onExportClipAs: (AudioClipEntity) -> Unit,
+    onCreateVideo: (AudioClipEntity) -> Unit,
     onCopiedNotice: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -174,64 +193,187 @@ fun StudioScreen(
                 }
             }
 
-            // Voice, Region & Tone Selector Card
+            // Voice, Gender & Tone Inline Selector Card
             Surface(
-                onClick = onOpenVoiceSheet,
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 tonalElevation = 1.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("voice_selector_button")
+                    .testTag("voice_selector_card")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // Header row (tap to open full regional accent sheet)
                     Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(44.dp)
+                        onClick = onOpenVoiceSheet,
+                        color = Color.Transparent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("voice_selector_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.RecordVoiceOver,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = uiState.selectedVoice.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = uiState.selectedVoice.arabicName,
-                                fontFamily = CairoArabicFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(42.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RecordVoiceOver,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(9.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = uiState.selectedVoice.displayName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = uiState.selectedVoice.arabicName,
+                                        fontFamily = CairoArabicFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Text(
+                                    text = "${uiState.selectedVoice.gender.labelFr} · ${uiState.selectedDialect.labelFr} · ${uiState.selectedTone.labelFr}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Région",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = stringResource(R.string.cd_voice_settings),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    // Gender segmented switch (Femme / Homme)
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        VoiceGender.entries.forEachIndexed { index, gender ->
+                            SegmentedButton(
+                                selected = uiState.selectedVoice.gender == gender,
+                                onClick = { onSelectVoiceGender(gender) },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = VoiceGender.entries.size
+                                ),
+                                modifier = Modifier.testTag("studio_gender_${gender.name.lowercase()}"),
+                                label = {
+                                    Text(
+                                        text = gender.labelFr,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
                             )
                         }
-                        Spacer(Modifier.height(2.dp))
+                    }
+
+                    // Filtered Voice Chips for the chosen gender
+                    val genderVoices = DarijaCatalog.voices.filter {
+                        it.gender == uiState.selectedVoice.gender
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        genderVoices.forEach { voice ->
+                            val isSelected = voice.id == uiState.selectedVoice.id
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { onSelectVoice(voice) },
+                                label = { Text("${voice.displayName} · ${voice.styleTag}") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                modifier = Modifier.testTag("studio_voice_${voice.id}")
+                            )
+                        }
+                    }
+
+                    // Tone Selector Chips (Naturel, Chaleureux, Professionnel, Dynamique, Calme)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "${uiState.selectedDialect.labelFr} · ${uiState.selectedTone.labelFr} · 24 kHz WAV",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "Ton de la voix",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SpeechTone.entries.forEach { tone ->
+                                val isSelected = tone == uiState.selectedTone
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { onSelectTone(tone) },
+                                    label = { Text(tone.labelFr) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                    ),
+                                    modifier = Modifier.testTag("studio_tone_${tone.id}")
+                                )
+                            }
+                        }
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = stringResource(R.string.cd_voice_settings),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+
+                    // Delivery Pacing Selector (Posé / Naturel / Reel vif)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Rythme",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DeliveryPace.entries.forEach { pace ->
+                                val isSelected = pace == uiState.selectedPace
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { onSelectPace(pace) },
+                                    label = { Text(pace.labelFr) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    ),
+                                    modifier = Modifier.testTag("studio_pace_${pace.id}")
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -305,35 +447,91 @@ fun StudioScreen(
                             .testTag("clip_title_input")
                     )
 
+                    // Category folder selector
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Dossier de rangement",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ClipCategory.entries.forEach { category ->
+                                FilterChip(
+                                    selected = uiState.selectedCategory == category,
+                                    onClick = { onSelectCategory(category) },
+                                    label = { Text(category.labelFr) },
+                                    modifier = Modifier.testTag("studio_category_${category.id}")
+                                )
+                            }
+                        }
+                    }
+
+                    // Engine Mode Toggle (Cloud AI vs Local Offline Phone TTS)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            VoiceEngineMode.entries.forEachIndexed { index, mode ->
+                                SegmentedButton(
+                                    selected = uiState.engineMode == mode,
+                                    onClick = { onSelectEngineMode(mode) },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = index,
+                                        count = VoiceEngineMode.entries.size
+                                    ),
+                                    modifier = Modifier.testTag("engine_mode_${mode.id}"),
+                                    label = {
+                                        Text(
+                                            text = mode.labelFr,
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                        if (uiState.engineMode == VoiceEngineMode.LOCAL_DEVICE) {
+                            Text(
+                                text = stringResource(R.string.engine_local_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+
                     // Action Buttons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = onAdaptClicked,
-                            enabled = !isBusy && uiState.sourceText.isNotBlank(),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .testTag("adapt_darija_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Adapter",
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                        if (uiState.engineMode == VoiceEngineMode.AI_CLOUD) {
+                            OutlinedButton(
+                                onClick = onAdaptClicked,
+                                enabled = !isBusy && uiState.sourceText.isNotBlank(),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
+                                    .testTag("adapt_darija_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Adapter",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
 
                         Button(
                             onClick = {
-                                if (uiState.darijaArabic.isNotBlank()) {
+                                if (uiState.engineMode == VoiceEngineMode.LOCAL_DEVICE || uiState.darijaArabic.isNotBlank()) {
                                     onSpeakDirectClicked()
                                 } else {
                                     onAdaptAndSpeakClicked()
@@ -341,8 +539,16 @@ fun StudioScreen(
                             },
                             enabled = !isBusy && (uiState.sourceText.isNotBlank() || uiState.darijaArabic.isNotBlank()),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                containerColor = if (uiState.engineMode == VoiceEngineMode.LOCAL_DEVICE) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                contentColor = if (uiState.engineMode == VoiceEngineMode.LOCAL_DEVICE) {
+                                    MaterialTheme.colorScheme.onSecondary
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimary
+                                }
                             ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                             modifier = Modifier
@@ -357,10 +563,10 @@ fun StudioScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (uiState.darijaArabic.isNotBlank()) {
-                                    stringResource(R.string.action_generate)
-                                } else {
-                                    stringResource(R.string.action_adapt_and_speak)
+                                text = when {
+                                    uiState.engineMode == VoiceEngineMode.LOCAL_DEVICE -> "Générer hors-ligne"
+                                    uiState.darijaArabic.isNotBlank() -> stringResource(R.string.action_generate)
+                                    else -> stringResource(R.string.action_adapt_and_speak)
                                 },
                                 style = MaterialTheme.typography.labelLarge
                             )
@@ -521,6 +727,33 @@ fun StudioScreen(
                                 }
                             }
                         }
+
+                        // Expressive Voiceover Tags for natural delivery
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Nuances d’expression (ajout rapide)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DarijaCatalog.expressiveTags.forEach { (label, tagValue) ->
+                                    SuggestionChip(
+                                        onClick = { onAppendTag(tagValue) },
+                                        label = {
+                                            Text(
+                                                text = "+ $label",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -534,7 +767,8 @@ fun StudioScreen(
                     onSeek = { fraction -> onSeek(clip, fraction) },
                     onShare = { onShareClip(clip) },
                     onSaveToMusic = { onSaveClipToMusic(clip) },
-                    onExportAs = { onExportClipAs(clip) }
+                    onExportAs = { onExportClipAs(clip) },
+                    onCreateVideo = { onCreateVideo(clip) }
                 )
             }
 
@@ -641,7 +875,8 @@ private fun LatestClipResultCard(
     onSeek: (Float) -> Unit,
     onShare: () -> Unit,
     onSaveToMusic: () -> Unit,
-    onExportAs: () -> Unit
+    onExportAs: () -> Unit,
+    onCreateVideo: () -> Unit
 ) {
     val isActive = playbackState.activeClipId == clip.id
     val isPlaying = isActive && playbackState.isPlaying
@@ -791,6 +1026,23 @@ private fun LatestClipResultCard(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+            }
+
+            Button(
+                onClick = onCreateVideo,
+                contentPadding = PaddingValues(vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("latest_clip_create_video_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MovieCreation,
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Créer vidéo Reel (TikTok / IG / WhatsApp)")
             }
         }
     }

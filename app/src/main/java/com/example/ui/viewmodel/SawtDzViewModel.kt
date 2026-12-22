@@ -6,74 +6,152 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.DarijaAiService
+import com.example.data.ai.HookAssistantAiService
 import com.example.data.audio.AudioClipPlayer
 import com.example.data.audio.AudioExporter
 import com.example.data.audio.ExportResult
+import com.example.data.audio.LocalTtsEngine
+import com.example.data.audio.LocalVoiceRecorder
+import com.example.data.audio.M4aAudioEncoder
 import com.example.data.audio.PlaybackState
+import com.example.data.audio.RecordingState
+import com.example.data.audio.ReelVideoRenderer
+import com.example.data.audio.SoundDesignMixer
+import com.example.data.audio.VideoExporter
+import com.example.data.audio.WavAudioUtils
 import com.example.data.local.AppDatabase
 import com.example.data.local.AudioClipRepository
+import com.example.data.local.CreatorProfile
+import com.example.data.local.CreatorProfileStore
+import com.example.data.local.SavedWeeklyPlanState
+import com.example.data.local.WeeklyPlanStore
+import com.example.data.local.WeeklyStreakCalculator
 import com.example.data.model.AudioClipEntity
+import com.example.data.model.ClipCategory
+import com.example.data.model.ClipSourceKind
 import com.example.data.model.DarijaCatalog
 import com.example.data.model.DarijaVoice
+import com.example.data.model.DeliveryPace
 import com.example.data.model.DialectRegion
+import com.example.data.model.ExportFormat
+import com.example.data.model.ExpressPipelineState
+import com.example.data.model.HookAngle
+import com.example.data.model.HookAssistantPhase
+import com.example.data.model.HookGoal
+import com.example.data.model.HookPlatform
+import com.example.data.model.ReelAspectRatio
+import com.example.data.model.ReelDuration
+import com.example.data.model.ReelFullScriptKit
+import com.example.data.model.ReelVideoOptions
+import com.example.data.model.ReelVisualTheme
+import com.example.data.model.SavedHookEntity
+import com.example.data.model.SavedVideoItem
+import com.example.data.model.SmartViralHook
 import com.example.data.model.SpeechTone
 import com.example.data.model.StudioPreset
+import com.example.data.model.ViralHook
+import com.example.data.model.VocalEffect
+import com.example.data.model.VoiceEngineMode
+import com.example.data.model.VoiceGender
+import com.example.data.model.WeeklyReelPlanItem
 import com.example.ui.state.AppTab
 import com.example.ui.state.SawtDzUiState
 import com.example.ui.state.StudioPhase
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 class SawtDzViewModel(application: Application) : AndroidViewModel(application) {
     private val aiService = DarijaAiService()
+    private val hookAssistantService = HookAssistantAiService()
+    private val localTtsEngine = LocalTtsEngine(application.applicationContext)
+    private val voiceRecorder = LocalVoiceRecorder()
+    private val database = AppDatabase.getInstance(application.applicationContext)
+    private val creatorProfileStore = CreatorProfileStore(application.applicationContext)
+    private val weeklyPlanStore = WeeklyPlanStore(application.applicationContext)
     private val repository = AudioClipRepository(
         context = application.applicationContext,
-        dao = AppDatabase.getInstance(application.applicationContext).audioClipDao()
+        dao = database.audioClipDao()
     )
+    private val savedHookDao = database.savedHookDao()
     private val player = AudioClipPlayer()
 
-    private val _uiState = MutableStateFlow(SawtDzUiState())
+    private val initialProfile = creatorProfileStore.load()
+    private val initialWeeklyState = weeklyPlanStore.load()
+    private val _uiState = MutableStateFlow(
+        SawtDzUiState(
+            creatorProfile = initialProfile,
+            selectedVoice = DarijaCatalog.voiceById(initialProfile.defaultVoiceId),
+            selectedReelDuration = initialProfile.defaultDuration,
+            weeklyPlan = initialWeeklyState.items,
+            weeklyStreakCount = initialWeeklyState.streakCount
+        )
+    )
     val uiState: StateFlow<SawtDzUiState> = _uiState.asStateFlow()
 
     val playbackState: StateFlow<PlaybackState> = player.state
+    val recordingState: StateFlow<RecordingState> = voiceRecorder.state
+
+    private var videoRenderJob: Job? = null
+    private var expressJob: Job? = null
 
     init {
+        refreshSavedVideos()
         viewModelScope.launch {
             repository.clipsFlow.collect { savedClips ->
                 _uiState.update { current ->
                     val refreshedLast = current.lastGeneratedClip?.let { last ->
                         savedClips.firstOrNull { it.id == last.id }
                     }
+                    val refreshedRecorded = current.lastRecordedClip?.let { rec ->
+                        savedClips.firstOrNull { it.id == rec.id }
+                    }
+                    val resolvedReelId = current.reelSelectedClipId?.takeIf { id ->
+                        savedClips.any { it.id == id }
+                    } ?: savedClips.firstOrNull()?.id
                     current.copy(
                         clips = savedClips,
-                        lastGeneratedClip = refreshedLast
+                        lastGeneratedClip = refreshedLast,
+                        lastRecordedClip = refreshedRecorded,
+                        reelSelectedClipId = resolvedReelId
                     )
                 }
             }
         }
+        viewModelScope.launch {
+            savedHookDao.observeAll().collect { hooks ->
+                _uiState.update { it.copy(savedHooks = hooks) }
+            }
+        }
+    }
+
+    private fun refreshSavedVideos() {
+        val list = VideoExporter.listSavedVideos(getApplication())
+        _uiState.update { it.copy(savedVideos = list) }
     }
 
     fun selectTab(tab: AppTab) {
         _uiState.update { it.copy(activeTab = tab) }
     }
 
-    fun toggleTheme() {
-        _uiState.update { current ->
-            val next = when (current.darkModeOverride) {
-                null -> true
-                true -> false
-                false -> null
-            }
-            current.copy(darkModeOverride = next)
-        }
-    }
-
     fun setDarkTheme(isDark: Boolean) {
         _uiState.update { it.copy(darkModeOverride = isDark) }
+    }
+
+    fun selectEngineMode(mode: VoiceEngineMode) {
+        _uiState.update {
+            it.copy(
+                engineMode = mode,
+                phase = if (it.phase is StudioPhase.Error) StudioPhase.Idle else it.phase
+            )
+        }
     }
 
     fun onSourceTextChanged(text: String) {
@@ -87,6 +165,16 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onDarijaArabicChanged(text: String) {
         _uiState.update { it.copy(darijaArabic = text) }
+    }
+
+    fun appendExpressiveTag(tag: String) {
+        _uiState.update { current ->
+            if (current.darijaArabic.isNotBlank()) {
+                current.copy(darijaArabic = "${current.darijaArabic.trimEnd()}$tag")
+            } else {
+                current.copy(sourceText = "${current.sourceText.trimEnd()}$tag")
+            }
+        }
     }
 
     fun onClipTitleChanged(title: String) {
@@ -112,6 +200,12 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                 clipTitle = preset.label,
                 selectedDialect = preset.dialect,
                 selectedTone = preset.tone,
+                selectedCategory = when (preset.id) {
+                    "promo" -> ClipCategory.PROMO
+                    "story_dz" -> ClipCategory.STORY
+                    "oran_hello" -> ClipCategory.MESSAGE
+                    else -> ClipCategory.REELS
+                },
                 darijaArabic = "",
                 darijaArabizi = "",
                 phase = StudioPhase.Idle
@@ -130,6 +224,7 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                 selectedVoice = DarijaCatalog.voiceById(clip.voiceId),
                 selectedDialect = DialectRegion.fromId(clip.dialectId),
                 selectedTone = SpeechTone.fromId(clip.toneId),
+                selectedCategory = ClipCategory.fromId(clip.category),
                 lastGeneratedClip = clip,
                 phase = StudioPhase.Idle
             )
@@ -140,12 +235,36 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(selectedVoice = voice) }
     }
 
+    fun selectVoiceGender(gender: VoiceGender) {
+        _uiState.update { current ->
+            if (current.selectedVoice.gender == gender) {
+                current
+            } else {
+                val matching = DarijaCatalog.voices.firstOrNull { it.gender == gender }
+                    ?: current.selectedVoice
+                current.copy(selectedVoice = matching)
+            }
+        }
+    }
+
     fun selectDialect(dialect: DialectRegion) {
         _uiState.update { it.copy(selectedDialect = dialect) }
     }
 
     fun selectTone(tone: SpeechTone) {
         _uiState.update { it.copy(selectedTone = tone) }
+    }
+
+    fun selectPace(pace: DeliveryPace) {
+        _uiState.update { it.copy(selectedPace = pace) }
+    }
+
+    fun selectCategory(category: ClipCategory) {
+        _uiState.update { it.copy(selectedCategory = category) }
+    }
+
+    fun selectVocalCategory(category: ClipCategory) {
+        _uiState.update { it.copy(vocalCategory = category) }
     }
 
     fun setVoiceSheetVisible(visible: Boolean) {
@@ -160,12 +279,104 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(filterDialectId = dialectId) }
     }
 
+    fun onFilterCategorySelected(categoryId: String?) {
+        _uiState.update { it.copy(filterCategoryId = categoryId) }
+    }
+
+    fun toggleFavoritesFilter() {
+        _uiState.update { it.copy(filterFavoritesOnly = !it.filterFavoritesOnly) }
+    }
+
+    fun onVocalTitleChanged(title: String) {
+        _uiState.update { it.copy(vocalTitle = title) }
+    }
+
+    fun onVocalNoteChanged(note: String) {
+        _uiState.update { it.copy(vocalNote = note) }
+    }
+
+    fun selectVocalEffect(effect: VocalEffect) {
+        _uiState.update { it.copy(selectedVocalEffect = effect) }
+    }
+
     fun consumeToast() {
         _uiState.update { it.copy(toastMessage = null) }
     }
 
     fun showMessage(message: String) {
         _uiState.update { it.copy(toastMessage = message) }
+    }
+
+    fun startVocalRecording() {
+        player.stop()
+        val started = voiceRecorder.startRecording()
+        if (!started) {
+            val err = voiceRecorder.state.value.errorMessage
+            if (!err.isNullOrBlank()) {
+                _uiState.update { it.copy(toastMessage = err) }
+            }
+        }
+    }
+
+    fun cancelVocalRecording() {
+        voiceRecorder.cancelRecording()
+        _uiState.update { it.copy(toastMessage = "Enregistrement annulé.") }
+    }
+
+    fun stopAndSaveVocalRecording() {
+        if (!voiceRecorder.state.value.isRecording || _uiState.value.isSavingVocal) return
+        val snapshot = _uiState.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingVocal = true) }
+            try {
+                val parsed = voiceRecorder.stopAndBuildAudio(snapshot.selectedVocalEffect)
+                if (parsed == null) {
+                    _uiState.update {
+                        it.copy(
+                            isSavingVocal = false,
+                            toastMessage = "Enregistrement trop court. Maintenez au moins une seconde."
+                        )
+                    }
+                    return@launch
+                }
+
+                val defaultTitle = "Vocal ${snapshot.selectedDialect.labelFr}"
+                val title = snapshot.vocalTitle.trim().ifBlank { defaultTitle }
+                val savedClip = repository.saveGeneratedClip(
+                    title = title,
+                    sourceText = snapshot.vocalNote.trim().ifBlank { "Enregistré au microphone" },
+                    darijaArabic = snapshot.vocalNote.trim(),
+                    darijaArabizi = "",
+                    voiceId = snapshot.selectedVoice.id,
+                    dialect = snapshot.selectedDialect,
+                    tone = snapshot.selectedTone,
+                    parsedAudio = parsed,
+                    sourceKind = ClipSourceKind.MIC_RECORDING,
+                    category = snapshot.vocalCategory
+                )
+
+                _uiState.update {
+                    it.copy(
+                        isSavingVocal = false,
+                        lastRecordedClip = savedClip,
+                        lastGeneratedClip = savedClip,
+                        vocalTitle = "",
+                        toastMessage = "Vocal sauvegardé dans ${snapshot.vocalCategory.labelFr} !"
+                    )
+                }
+                player.togglePlay(savedClip.id, savedClip.filePath, savedClip.durationMs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to save recorded vocal", e)
+                _uiState.update {
+                    it.copy(
+                        isSavingVocal = false,
+                        toastMessage = "Impossible d’enregistrer ce vocal."
+                    )
+                }
+            }
+        }
     }
 
     fun adaptTextToDarija() {
@@ -185,7 +396,8 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                 val adaptation = aiService.adaptToDarija(
                     inputText = input,
                     dialect = snapshot.selectedDialect,
-                    tone = snapshot.selectedTone
+                    tone = snapshot.selectedTone,
+                    pace = snapshot.selectedPace
                 )
                 _uiState.update {
                     it.copy(
@@ -193,7 +405,7 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                         darijaArabizi = adaptation.darijaArabizi,
                         clipTitle = it.clipTitle.ifBlank { adaptation.suggestedTitle },
                         phase = StudioPhase.Idle,
-                        toastMessage = "Texte adapté en daridja (${snapshot.selectedDialect.labelFr})."
+                        toastMessage = "Script adapté (${snapshot.selectedDialect.labelFr} · ${snapshot.selectedPace.labelFr})."
                     )
                 }
             } catch (e: CancellationException) {
@@ -216,6 +428,10 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
             }
             return
         }
+        if (snapshot.engineMode == VoiceEngineMode.LOCAL_DEVICE) {
+            generateSpeechLocal()
+            return
+        }
         if (snapshot.phase is StudioPhase.Adapting || snapshot.phase is StudioPhase.Synthesizing) return
 
         viewModelScope.launch {
@@ -229,7 +445,8 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     val adaptation = aiService.adaptToDarija(
                         inputText = input,
                         dialect = snapshot.selectedDialect,
-                        tone = snapshot.selectedTone
+                        tone = snapshot.selectedTone,
+                        pace = snapshot.selectedPace
                     )
                     targetArabic = adaptation.darijaArabic
                     targetArabizi = adaptation.darijaArabizi
@@ -248,7 +465,8 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     textToSpeak = targetArabic,
                     voice = snapshot.selectedVoice,
                     dialect = snapshot.selectedDialect,
-                    tone = snapshot.selectedTone
+                    tone = snapshot.selectedTone,
+                    pace = snapshot.selectedPace
                 )
 
                 val savedClip = repository.saveGeneratedClip(
@@ -259,14 +477,16 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     voiceId = snapshot.selectedVoice.id,
                     dialect = snapshot.selectedDialect,
                     tone = snapshot.selectedTone,
-                    parsedAudio = parsedAudio
+                    parsedAudio = parsedAudio,
+                    sourceKind = ClipSourceKind.AI_TTS,
+                    category = snapshot.selectedCategory
                 )
 
                 _uiState.update {
                     it.copy(
                         phase = StudioPhase.Idle,
                         lastGeneratedClip = savedClip,
-                        toastMessage = "Extrait audio généré (${snapshot.selectedVoice.displayName})."
+                        toastMessage = "Extrait généré (${snapshot.selectedVoice.displayName} · ${snapshot.selectedCategory.labelFr})."
                     )
                 }
                 player.togglePlay(savedClip.id, savedClip.filePath, savedClip.durationMs)
@@ -283,6 +503,10 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
 
     fun generateSpeechDirect() {
         val snapshot = _uiState.value
+        if (snapshot.engineMode == VoiceEngineMode.LOCAL_DEVICE) {
+            generateSpeechLocal()
+            return
+        }
         val directText = snapshot.darijaArabic.trim().ifBlank { snapshot.sourceText.trim() }
         if (directText.isEmpty()) {
             _uiState.update {
@@ -299,7 +523,8 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     textToSpeak = directText,
                     voice = snapshot.selectedVoice,
                     dialect = snapshot.selectedDialect,
-                    tone = snapshot.selectedTone
+                    tone = snapshot.selectedTone,
+                    pace = snapshot.selectedPace
                 )
                 val title = snapshot.clipTitle.trim()
                     .ifBlank { directText.take(28).trim() }
@@ -313,7 +538,9 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     voiceId = snapshot.selectedVoice.id,
                     dialect = snapshot.selectedDialect,
                     tone = snapshot.selectedTone,
-                    parsedAudio = parsedAudio
+                    parsedAudio = parsedAudio,
+                    sourceKind = ClipSourceKind.AI_TTS,
+                    category = snapshot.selectedCategory
                 )
 
                 _uiState.update {
@@ -337,12 +564,106 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun generateSpeechLocal() {
+        val snapshot = _uiState.value
+        val textToSpeak = snapshot.darijaArabic.trim().ifBlank { snapshot.sourceText.trim() }
+        if (textToSpeak.isEmpty()) {
+            _uiState.update {
+                it.copy(phase = StudioPhase.Error("Veuillez saisir un texte à lire hors-ligne."))
+            }
+            return
+        }
+        if (snapshot.phase is StudioPhase.Adapting || snapshot.phase is StudioPhase.Synthesizing) return
+
+        val containsArabic = textToSpeak.any { ch -> ch in '\u0600'..'\u06FF' }
+        viewModelScope.launch {
+            _uiState.update { it.copy(phase = StudioPhase.Synthesizing) }
+            try {
+                val (parsedAudio, usedLang) = localTtsEngine.synthesizeToWav(
+                    text = textToSpeak,
+                    voice = snapshot.selectedVoice,
+                    tone = snapshot.selectedTone,
+                    pace = snapshot.selectedPace,
+                    preferArabic = containsArabic
+                )
+                val title = snapshot.clipTitle.trim()
+                    .ifBlank { textToSpeak.take(28).trim() }
+                    .ifBlank { "Extrait Hors-ligne" }
+
+                val savedClip = repository.saveGeneratedClip(
+                    title = title,
+                    sourceText = snapshot.sourceText.trim().ifBlank { textToSpeak },
+                    darijaArabic = if (containsArabic) textToSpeak else snapshot.darijaArabic.trim(),
+                    darijaArabizi = snapshot.darijaArabizi.trim(),
+                    voiceId = snapshot.selectedVoice.id,
+                    dialect = snapshot.selectedDialect,
+                    tone = snapshot.selectedTone,
+                    parsedAudio = parsedAudio,
+                    sourceKind = ClipSourceKind.LOCAL_TTS,
+                    category = snapshot.selectedCategory
+                )
+
+                _uiState.update {
+                    it.copy(
+                        phase = StudioPhase.Idle,
+                        clipTitle = title,
+                        lastGeneratedClip = savedClip,
+                        toastMessage = "Audio généré hors-ligne ($usedLang) !"
+                    )
+                }
+                player.togglePlay(savedClip.id, savedClip.filePath, savedClip.durationMs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Local TTS failed", e)
+                _uiState.update {
+                    it.copy(
+                        phase = StudioPhase.Error(
+                            e.localizedMessage ?: "Échec de la synthèse hors-ligne sur le téléphone."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     fun togglePlayClip(clip: AudioClipEntity) {
         player.togglePlay(clip.id, clip.filePath, clip.durationMs)
     }
 
     fun seekClip(clip: AudioClipEntity, fraction: Float) {
         player.seekTo(clip.id, fraction)
+    }
+
+    fun skipActiveClip(deltaMs: Long) {
+        player.skipBy(deltaMs)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        player.setPlaybackSpeed(speed)
+    }
+
+    fun stopPlayback() {
+        player.stop()
+    }
+
+    fun toggleFavorite(clip: AudioClipEntity) {
+        viewModelScope.launch {
+            val next = !clip.isFavorite
+            repository.setFavorite(clip.id, next)
+            _uiState.update {
+                it.copy(
+                    toastMessage = if (next) "Ajouté aux favoris." else "Retiré des favoris."
+                )
+            }
+        }
+    }
+
+    fun moveClipToCategory(clip: AudioClipEntity, category: ClipCategory) {
+        viewModelScope.launch {
+            repository.updateCategory(clip.id, category)
+            _uiState.update { it.copy(toastMessage = "Déplacé vers ${category.labelFr}.") }
+        }
     }
 
     fun renameClip(clip: AudioClipEntity, newTitle: String) {
@@ -362,37 +683,958 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun shareClip(clip: AudioClipEntity) {
-        val result = AudioExporter.shareClip(getApplication(), clip)
-        if (result is ExportResult.Error) {
-            _uiState.update { it.copy(toastMessage = result.message) }
-        }
-    }
-
-    fun saveClipToMusic(clip: AudioClipEntity) {
+    fun shareClip(clip: AudioClipEntity, format: ExportFormat = ExportFormat.M4A) {
         viewModelScope.launch {
-            when (val result = AudioExporter.saveToDeviceMusic(getApplication(), clip)) {
-                is ExportResult.Success -> _uiState.update { it.copy(toastMessage = result.message) }
-                is ExportResult.Error -> _uiState.update { it.copy(toastMessage = result.message) }
+            _uiState.update { it.copy(isExporting = true) }
+            try {
+                when (val result = AudioExporter.shareClip(getApplication(), clip, format)) {
+                    is ExportResult.Success -> _uiState.update { it.copy(toastMessage = result.message) }
+                    is ExportResult.Error -> _uiState.update { it.copy(toastMessage = result.message) }
+                }
+            } finally {
+                _uiState.update { it.copy(isExporting = false) }
             }
         }
     }
 
-    fun exportClipToUri(clip: AudioClipEntity, targetUri: Uri) {
+    fun saveClipToMusic(clip: AudioClipEntity, format: ExportFormat = ExportFormat.M4A) {
         viewModelScope.launch {
-            when (val result = AudioExporter.writeToUri(getApplication(), clip, targetUri)) {
-                is ExportResult.Success -> _uiState.update { it.copy(toastMessage = result.message) }
-                is ExportResult.Error -> _uiState.update { it.copy(toastMessage = result.message) }
+            _uiState.update { it.copy(isExporting = true) }
+            try {
+                when (val result = AudioExporter.saveToDeviceMusic(getApplication(), clip, format)) {
+                    is ExportResult.Success -> _uiState.update { it.copy(toastMessage = result.message) }
+                    is ExportResult.Error -> _uiState.update { it.copy(toastMessage = result.message) }
+                }
+            } finally {
+                _uiState.update { it.copy(isExporting = false) }
+            }
+        }
+    }
+
+    fun exportClipToUri(clip: AudioClipEntity, targetUri: Uri, format: ExportFormat = ExportFormat.M4A) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            try {
+                when (val result = AudioExporter.writeToUri(getApplication(), clip, targetUri, format)) {
+                    is ExportResult.Success -> _uiState.update { it.copy(toastMessage = result.message) }
+                    is ExportResult.Error -> _uiState.update { it.copy(toastMessage = result.message) }
+                }
+            } finally {
+                _uiState.update { it.copy(isExporting = false) }
+            }
+        }
+    }
+
+    fun openReelCreator(clip: AudioClipEntity) {
+        videoRenderJob?.cancel()
+        videoRenderJob = null
+        _uiState.update {
+            it.copy(
+                activeTab = AppTab.VIDEO,
+                reelSelectedClipId = clip.id,
+                reelTargetClip = null,
+                isRenderingVideo = false,
+                videoRenderProgress = 0f,
+                generatedVideoFile = null,
+                videoError = null
+            )
+        }
+    }
+
+    fun selectReelClip(clip: AudioClipEntity) {
+        _uiState.update {
+            it.copy(
+                reelSelectedClipId = clip.id,
+                generatedVideoFile = null,
+                videoRenderProgress = 0f,
+                videoError = null
+            )
+        }
+    }
+
+    fun closeReelCreator() {
+        videoRenderJob?.cancel()
+        videoRenderJob = null
+        _uiState.update {
+            it.copy(
+                reelTargetClip = null,
+                isRenderingVideo = false,
+                videoRenderProgress = 0f,
+                videoError = null
+            )
+        }
+    }
+
+    fun resetGeneratedVideo() {
+        _uiState.update {
+            it.copy(
+                generatedVideoFile = null,
+                videoRenderProgress = 0f,
+                videoError = null
+            )
+        }
+    }
+
+    fun cancelReelVideoRender() {
+        videoRenderJob?.cancel()
+        videoRenderJob = null
+        _uiState.update {
+            it.copy(
+                isRenderingVideo = false,
+                videoRenderProgress = 0f,
+                toastMessage = "Création vidéo annulée."
+            )
+        }
+    }
+
+    fun generateReelVideo(clip: AudioClipEntity, options: ReelVideoOptions) {
+        if (_uiState.value.isRenderingVideo) return
+        player.stop()
+
+        videoRenderJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    reelSelectedClipId = clip.id,
+                    isRenderingVideo = true,
+                    videoRenderProgress = 0.02f,
+                    generatedVideoFile = null,
+                    videoError = null
+                )
+            }
+            try {
+                val app = getApplication<Application>()
+                val videosDir = VideoExporter.getVideosDir(app)
+                val outFile = File(videosDir, VideoExporter.buildVideoFileName(clip, options.aspectRatio))
+
+                val rendered = ReelVideoRenderer.renderReelMp4(
+                    context = app,
+                    clip = clip,
+                    options = options,
+                    outputFile = outFile,
+                    onProgress = { progress ->
+                        _uiState.update { it.copy(videoRenderProgress = progress) }
+                    }
+                )
+                VideoExporter.pruneOldVideos(app, maxCount = 10)
+                val updatedVideos = VideoExporter.listSavedVideos(app)
+                _uiState.update {
+                    it.copy(
+                        isRenderingVideo = false,
+                        videoRenderProgress = 1f,
+                        generatedVideoFile = rendered,
+                        savedVideos = updatedVideos,
+                        toastMessage = "Vidéo Reel MP4 prête à publier !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isRenderingVideo = false, videoRenderProgress = 0f) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed rendering Reel MP4", e)
+                _uiState.update {
+                    it.copy(
+                        isRenderingVideo = false,
+                        videoRenderProgress = 0f,
+                        videoError = e.localizedMessage ?: "Impossible de générer la vidéo sur cet appareil."
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateAiViralHooks(clip: AudioClipEntity) {
+        if (_uiState.value.isGeneratingHooks) return
+        val script = clip.darijaArabic.ifBlank { clip.sourceText }.trim()
+        if (script.isEmpty()) {
+            _uiState.update { it.copy(toastMessage = "Ajoutez du texte au clip pour générer des hooks IA.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingHooks = true) }
+            try {
+                val hooks = aiService.generateViralHooks(
+                    clipTitle = clip.title,
+                    scriptText = script,
+                    category = ClipCategory.fromId(clip.category),
+                    dialect = DialectRegion.fromId(clip.dialectId)
+                )
+                if (hooks.isEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            isGeneratingHooks = false,
+                            toastMessage = "Aucun hook IA trouvé, utilisez les hooks suggérés."
+                        )
+                    }
+                } else {
+                    _uiState.update { current ->
+                        current.copy(
+                            isGeneratingHooks = false,
+                            aiHooksByClipId = current.aiHooksByClipId + (clip.id to hooks),
+                            toastMessage = "${hooks.size} hooks viraux IA créés pour cette vidéo !"
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isGeneratingHooks = false) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI viral hook generation failed", e)
+                _uiState.update {
+                    it.copy(
+                        isGeneratingHooks = false,
+                        toastMessage = aiService.friendlyErrorMessage(e)
+                    )
+                }
+            }
+        }
+    }
+
+    fun onHookTopicChanged(topic: String) {
+        _uiState.update {
+            it.copy(
+                hookTopic = topic,
+                hookAssistantPhase = if (it.hookAssistantPhase is HookAssistantPhase.Error) {
+                    HookAssistantPhase.Idle
+                } else {
+                    it.hookAssistantPhase
+                }
+            )
+        }
+    }
+
+    fun selectHookNiche(niche: String) {
+        _uiState.update { it.copy(hookNiche = niche) }
+    }
+
+    fun selectHookPlatform(platform: HookPlatform) {
+        _uiState.update { it.copy(hookPlatform = platform) }
+    }
+
+    fun selectHookGoal(goal: HookGoal) {
+        _uiState.update { it.copy(hookGoal = goal) }
+    }
+
+    fun selectHookAngle(angle: HookAngle) {
+        _uiState.update { it.copy(hookAngle = angle) }
+    }
+
+    fun importClipContextToHooks(clip: AudioClipEntity) {
+        val contextText = buildString {
+            append(clip.title)
+            val body = clip.sourceText.ifBlank { clip.darijaArabic }.trim()
+            if (body.isNotBlank()) {
+                append("\n")
+                append(body.take(400))
+            }
+        }
+        _uiState.update {
+            it.copy(
+                hookTopic = contextText,
+                selectedDialect = DialectRegion.fromId(clip.dialectId),
+                toastMessage = "Contexte importé depuis « ${clip.title} »."
+            )
+        }
+    }
+
+    fun generateSmartHooks() {
+        val snapshot = _uiState.value
+        val topic = snapshot.hookTopic.trim()
+        if (topic.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    hookAssistantPhase = HookAssistantPhase.Error(
+                        "Décrivez brièvement votre vidéo ou importez un extrait audio."
+                    )
+                )
+            }
+            return
+        }
+        if (snapshot.hookAssistantPhase is HookAssistantPhase.Generating) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(hookAssistantPhase = HookAssistantPhase.Generating("Création des 5 hooks en daridja…"))
+            }
+            try {
+                val result = hookAssistantService.generateHooks(
+                    topic = topic,
+                    niche = snapshot.hookNiche,
+                    platform = snapshot.hookPlatform,
+                    goal = snapshot.hookGoal,
+                    dialect = snapshot.selectedDialect,
+                    angle = snapshot.hookAngle
+                )
+                _uiState.update {
+                    it.copy(
+                        hookAssistantPhase = HookAssistantPhase.Idle,
+                        hookStrategyNote = result.strategyNoteFr,
+                        generatedSmartHooks = result.hooks,
+                        hookRefinementCount = 0,
+                        toastMessage = "${result.hooks.size} hooks viraux prêts pour vos 3 premières secondes !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(hookAssistantPhase = HookAssistantPhase.Idle) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Smart hook generation failed", e)
+                _uiState.update {
+                    it.copy(
+                        hookAssistantPhase = HookAssistantPhase.Error(
+                            hookAssistantService.friendlyErrorMessage(e)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun refineSmartHooks(instruction: String) {
+        val snapshot = _uiState.value
+        val cleaned = instruction.trim()
+        if (cleaned.isEmpty() || snapshot.hookAssistantPhase is HookAssistantPhase.Generating) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(hookAssistantPhase = HookAssistantPhase.Generating("Affinement avec le Coach IA…"))
+            }
+            try {
+                val result = hookAssistantService.refineHooks(
+                    instruction = cleaned,
+                    dialect = snapshot.selectedDialect,
+                    platform = snapshot.hookPlatform
+                )
+                _uiState.update {
+                    it.copy(
+                        hookAssistantPhase = HookAssistantPhase.Idle,
+                        hookStrategyNote = result.strategyNoteFr,
+                        generatedSmartHooks = result.hooks,
+                        hookRefinementCount = it.hookRefinementCount + 1,
+                        toastMessage = "Hooks affinés et reclassés par potentiel viral !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(hookAssistantPhase = HookAssistantPhase.Idle) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Smart hook refinement failed", e)
+                _uiState.update {
+                    it.copy(
+                        hookAssistantPhase = HookAssistantPhase.Error(
+                            hookAssistantService.friendlyErrorMessage(e)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun resetHookSession() {
+        hookAssistantService.resetConversation()
+        _uiState.update {
+            it.copy(
+                hookAssistantPhase = HookAssistantPhase.Idle,
+                hookStrategyNote = "",
+                generatedSmartHooks = emptyList(),
+                hookRefinementCount = 0
+            )
+        }
+    }
+
+    fun toggleSaveSmartHook(hook: SmartViralHook) {
+        val snapshot = _uiState.value
+        val alreadySaved = snapshot.savedHooks.any { it.id == hook.id }
+        viewModelScope.launch {
+            if (alreadySaved) {
+                savedHookDao.deleteById(hook.id)
+                _uiState.update { it.copy(toastMessage = "Hook retiré des favoris.") }
+            } else {
+                savedHookDao.insert(
+                    SavedHookEntity.fromSmartHook(
+                        hook = hook,
+                        topic = snapshot.hookTopic.trim(),
+                        platform = snapshot.hookPlatform,
+                        dialect = snapshot.selectedDialect
+                    )
+                )
+                _uiState.update { it.copy(toastMessage = "Hook sauvegardé dans vos favoris !") }
+            }
+        }
+    }
+
+    fun deleteSavedHook(entity: SavedHookEntity) {
+        viewModelScope.launch {
+            savedHookDao.deleteById(entity.id)
+            _uiState.update { it.copy(toastMessage = "Hook supprimé.") }
+        }
+    }
+
+    fun sendHookToStudio(hook: SmartViralHook) {
+        val opener = hook.spokenOpenerAr.ifBlank { hook.visualHeadlineAr }
+        _uiState.update {
+            it.copy(
+                activeTab = AppTab.STUDIO,
+                sourceText = hook.meaningFr.ifBlank { opener },
+                darijaArabic = opener,
+                darijaArabizi = hook.arabizi,
+                clipTitle = "Hook ${hook.triggerLabel}",
+                selectedTone = SpeechTone.ENERGETIC,
+                selectedPace = DeliveryPace.FAST_REEL,
+                selectedCategory = ClipCategory.REELS,
+                phase = StudioPhase.Idle,
+                toastMessage = "Hook chargé dans le Studio vocal !"
+            )
+        }
+    }
+
+    fun sendHookToVideo(hook: SmartViralHook) {
+        val viralHook = hook.toViralHook()
+        _uiState.update { current ->
+            val targetClipId = current.reelSelectedClipId ?: current.clips.firstOrNull()?.id
+            val updatedMap = if (targetClipId != null) {
+                val existing = current.aiHooksByClipId[targetClipId].orEmpty().filterNot { it.id == viralHook.id }
+                current.aiHooksByClipId + (targetClipId to (listOf(viralHook) + existing))
+            } else {
+                current.aiHooksByClipId
+            }
+            current.copy(
+                activeTab = AppTab.VIDEO,
+                reelSelectedClipId = targetClipId,
+                aiHooksByClipId = updatedMap,
+                pendingVideoHookOverride = viralHook,
+                toastMessage = if (targetClipId != null) {
+                    "Hook appliqué sur les 3 premières secondes du Reel !"
+                } else {
+                    "Créez ou enregistrez d’abord une voix pour appliquer ce hook en vidéo."
+                }
+            )
+        }
+    }
+
+    fun consumePendingVideoHookOverride() {
+        _uiState.update { it.copy(pendingVideoHookOverride = null) }
+    }
+
+    fun setCreatorProfileSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showCreatorProfileSheet = visible) }
+    }
+
+    fun saveCreatorProfile(profile: CreatorProfile) {
+        creatorProfileStore.save(profile)
+        _uiState.update {
+            it.copy(
+                creatorProfile = profile,
+                selectedVoice = DarijaCatalog.voiceById(profile.defaultVoiceId),
+                selectedReelDuration = profile.defaultDuration,
+                showCreatorProfileSheet = false,
+                toastMessage = "Profil créateur enregistré et appliqué automatiquement !"
+            )
+        }
+    }
+
+    fun togglePreviewMixedAudio(clip: AudioClipEntity, options: ReelVideoOptions) {
+        if (playbackState.value.activeClipId == MIX_PREVIEW_CLIP_ID && playbackState.value.isPlaying) {
+            player.stop()
+            return
+        }
+        if (_uiState.value.isPreparingMixPreview) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isPreparingMixPreview = true) }
+            try {
+                val previewFile = withContext(Dispatchers.IO) {
+                    val wavFile = File(clip.filePath)
+                    if (!wavFile.exists()) {
+                        throw IllegalStateException("Fichier audio introuvable.")
+                    }
+                    val parsed = M4aAudioEncoder.extractWavPcm(wavFile.readBytes())
+                        ?: throw IllegalStateException("Format audio invalide.")
+                    val mixedPcm = SoundDesignMixer.mixIntoPcm(
+                        voicePcm = parsed.pcmBytes,
+                        sampleRate = parsed.sampleRate,
+                        channels = parsed.channels,
+                        hookSfx = options.hookSfx,
+                        ambientBed = options.ambientBed,
+                        ambientVolume = options.ambientVolume,
+                        includeCtaChime = options.showFollowCta
+                    )
+                    val mixedWav = WavAudioUtils.wrapPcmAsWav(
+                        pcmBytes = mixedPcm,
+                        sampleRate = parsed.sampleRate,
+                        channels = parsed.channels,
+                        bitsPerSample = WavAudioUtils.DEFAULT_BITS_PER_SAMPLE
+                    )
+                    val out = File(getApplication<Application>().cacheDir, "sawtdz_mix_preview.wav")
+                    out.writeBytes(mixedWav)
+                    out
+                }
+                _uiState.update { it.copy(isPreparingMixPreview = false) }
+                player.togglePlay(MIX_PREVIEW_CLIP_ID, previewFile.absolutePath, clip.durationMs)
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isPreparingMixPreview = false) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Mix preview failed", e)
+                _uiState.update {
+                    it.copy(
+                        isPreparingMixPreview = false,
+                        toastMessage = e.localizedMessage ?: "Impossible de préparer l’aperçu sonore."
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateWeeklyReelPlan() {
+        val snapshot = _uiState.value
+        if (snapshot.isGeneratingWeeklyPlan) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingWeeklyPlan = true, weeklyPlanError = null) }
+            try {
+                val items = hookAssistantService.generateWeeklyPlan(
+                    niche = snapshot.hookNiche,
+                    topic = snapshot.hookTopic,
+                    platform = snapshot.hookPlatform,
+                    goal = snapshot.hookGoal,
+                    dialect = snapshot.selectedDialect
+                )
+                val existing = weeklyPlanStore.load()
+                weeklyPlanStore.save(
+                    SavedWeeklyPlanState(
+                        items = items,
+                        streakCount = existing.streakCount,
+                        lastCompletedEpochDay = existing.lastCompletedEpochDay,
+                        generatedAtMs = System.currentTimeMillis()
+                    )
+                )
+                _uiState.update {
+                    it.copy(
+                        isGeneratingWeeklyPlan = false,
+                        weeklyPlan = items,
+                        toastMessage = "Planning 7 jours sauvegardé pour ${snapshot.hookNiche} !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isGeneratingWeeklyPlan = false) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Weekly plan generation failed", e)
+                val msg = hookAssistantService.friendlyErrorMessage(e)
+                _uiState.update {
+                    it.copy(
+                        isGeneratingWeeklyPlan = false,
+                        weeklyPlanError = msg,
+                        toastMessage = msg
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleWeeklyDayCompleted(dayNumber: Int) {
+        val currentState = _uiState.value
+        val existingStored = weeklyPlanStore.load()
+        val nowMs = System.currentTimeMillis()
+        val todayEpoch = WeeklyPlanStore.currentEpochDay(nowMs)
+        var markedDone = false
+        val updatedItems = currentState.weeklyPlan.map { item ->
+            if (item.dayNumber == dayNumber) {
+                val nextDone = !item.isCompleted
+                markedDone = nextDone
+                item.copy(
+                    isCompleted = nextDone,
+                    completedAtMs = if (nextDone) nowMs else 0L
+                )
+            } else {
+                item
+            }
+        }
+        val (nextStreak, nextLastDay) = if (markedDone) {
+            WeeklyStreakCalculator.updateOnCompletion(
+                currentStreak = existingStored.streakCount,
+                lastEpochDay = existingStored.lastCompletedEpochDay,
+                todayEpochDay = todayEpoch
+            )
+        } else {
+            existingStored.streakCount to existingStored.lastCompletedEpochDay
+        }
+        weeklyPlanStore.save(
+            SavedWeeklyPlanState(
+                items = updatedItems,
+                streakCount = nextStreak,
+                lastCompletedEpochDay = nextLastDay,
+                generatedAtMs = existingStored.generatedAtMs
+            )
+        )
+        val completedCount = updatedItems.count { it.isCompleted }
+        _uiState.update {
+            it.copy(
+                weeklyPlan = updatedItems,
+                weeklyStreakCount = nextStreak,
+                toastMessage = if (markedDone) {
+                    "Jour $dayNumber validé · $completedCount/7 faits · Série $nextStreak j"
+                } else {
+                    "Jour $dayNumber remis en attente."
+                }
+            )
+        }
+    }
+
+    fun selectReelDuration(duration: ReelDuration) {
+        _uiState.update { it.copy(selectedReelDuration = duration) }
+    }
+
+    fun clearActiveScriptKit() {
+        _uiState.update { it.copy(activeScriptKit = null, scriptKitError = null) }
+    }
+
+    fun generateScriptKitForHook(hook: SmartViralHook) {
+        val snapshot = _uiState.value
+        val cacheKey = "${hook.id}_${snapshot.selectedReelDuration.seconds}"
+        val cached = snapshot.scriptKitsByHookId[cacheKey]
+        if (cached != null) {
+            _uiState.update {
+                it.copy(
+                    activeScriptKit = cached,
+                    activePublicationKit = cached,
+                    scriptKitError = null
+                )
+            }
+            return
+        }
+        if (snapshot.isGeneratingScriptKit) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isGeneratingScriptKit = true, scriptKitError = null, activeScriptKit = null)
+            }
+            try {
+                val kit = hookAssistantService.generateFullReelKit(
+                    hook = hook,
+                    topic = snapshot.hookTopic,
+                    niche = snapshot.hookNiche,
+                    duration = snapshot.selectedReelDuration,
+                    platform = snapshot.hookPlatform,
+                    goal = snapshot.hookGoal,
+                    dialect = snapshot.selectedDialect
+                )
+                _uiState.update { current ->
+                    current.copy(
+                        isGeneratingScriptKit = false,
+                        scriptKitsByHookId = current.scriptKitsByHookId + (cacheKey to kit),
+                        activeScriptKit = kit,
+                        activePublicationKit = kit,
+                        toastMessage = "Script ${kit.durationSeconds}s + kit publication prêts !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isGeneratingScriptKit = false) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Full script kit generation failed", e)
+                val msg = hookAssistantService.friendlyErrorMessage(e)
+                _uiState.update {
+                    it.copy(
+                        isGeneratingScriptKit = false,
+                        scriptKitError = msg,
+                        toastMessage = msg
+                    )
+                }
+            }
+        }
+    }
+
+    fun sendScriptKitToStudio(kit: ReelFullScriptKit) {
+        _uiState.update {
+            it.copy(
+                activeTab = AppTab.STUDIO,
+                sourceText = kit.captionFr.ifBlank { kit.titleFr },
+                darijaArabic = kit.fullScriptAr,
+                darijaArabizi = kit.fullScriptArabizi,
+                clipTitle = kit.titleFr.take(36),
+                selectedTone = SpeechTone.ENERGETIC,
+                selectedPace = DeliveryPace.FAST_REEL,
+                selectedCategory = ClipCategory.REELS,
+                activePublicationKit = kit,
+                activeScriptKit = null,
+                phase = StudioPhase.Idle,
+                toastMessage = "Script ${kit.durationSeconds}s chargé dans le Studio vocal !"
+            )
+        }
+    }
+
+    /**
+     * Automated 1-tap pipeline: Hook -> Full Darija Script -> AI Voiceover -> 9:16 Karaoke MP4 + Publish Kit.
+     */
+    fun runExpressHookToReel(hook: SmartViralHook) {
+        if (_uiState.value.expressPipeline.isRunning) return
+        val snapshot = _uiState.value
+        player.stop()
+        videoRenderJob?.cancel()
+
+        expressJob = viewModelScope.launch {
+            try {
+                // Step 1: Script + Publication Kit
+                val cacheKey = "${hook.id}_${snapshot.selectedReelDuration.seconds}"
+                val kit = snapshot.scriptKitsByHookId[cacheKey] ?: run {
+                    _uiState.update {
+                        it.copy(
+                            activeScriptKit = null,
+                            expressPipeline = ExpressPipelineState(
+                                isRunning = true,
+                                stepIndex = 1,
+                                totalSteps = 3,
+                                stepLabel = "1/3 · Script daridja ${snapshot.selectedReelDuration.labelFr} & hashtags…",
+                                progress = 0.14f
+                            )
+                        )
+                    }
+                    val generated = hookAssistantService.generateFullReelKit(
+                        hook = hook,
+                        topic = snapshot.hookTopic,
+                        niche = snapshot.hookNiche,
+                        duration = snapshot.selectedReelDuration,
+                        platform = snapshot.hookPlatform,
+                        goal = snapshot.hookGoal,
+                        dialect = snapshot.selectedDialect
+                    )
+                    _uiState.update { current ->
+                        current.copy(
+                            scriptKitsByHookId = current.scriptKitsByHookId + (cacheKey to generated),
+                            activePublicationKit = generated
+                        )
+                    }
+                    generated
+                }
+
+                // Step 2: Synthesize Darija voiceover & save clip to Room
+                _uiState.update {
+                    it.copy(
+                        expressPipeline = ExpressPipelineState(
+                            isRunning = true,
+                            stepIndex = 2,
+                            totalSteps = 3,
+                            stepLabel = "2/3 · Création voix daridja (${snapshot.selectedVoice.displayName})…",
+                            progress = 0.36f
+                        )
+                    )
+                }
+                val parsedAudio = aiService.synthesizeDarijaSpeech(
+                    textToSpeak = kit.fullScriptAr,
+                    voice = snapshot.selectedVoice,
+                    dialect = snapshot.selectedDialect,
+                    tone = SpeechTone.ENERGETIC,
+                    pace = DeliveryPace.FAST_REEL
+                )
+                val savedClip = repository.saveGeneratedClip(
+                    title = kit.titleFr.ifBlank { "Reel ${hook.triggerLabel}" },
+                    sourceText = kit.captionFr.ifBlank { hook.meaningFr },
+                    darijaArabic = kit.fullScriptAr,
+                    darijaArabizi = kit.fullScriptArabizi,
+                    voiceId = snapshot.selectedVoice.id,
+                    dialect = snapshot.selectedDialect,
+                    tone = SpeechTone.ENERGETIC,
+                    parsedAudio = parsedAudio,
+                    sourceKind = ClipSourceKind.AI_TTS,
+                    category = ClipCategory.REELS
+                )
+
+                // Step 3: Render 9:16 MP4 with 0–3s Hook Burst + Karaoke Word-by-Word Subtitles + Follow CTA
+                _uiState.update {
+                    it.copy(
+                        reelSelectedClipId = savedClip.id,
+                        expressPipeline = ExpressPipelineState(
+                            isRunning = true,
+                            stepIndex = 3,
+                            totalSteps = 3,
+                            stepLabel = "3/3 · Rendu MP4 9:16 karaoké…",
+                            progress = 0.56f
+                        )
+                    )
+                }
+                val app = getApplication<Application>()
+                val outFile = File(
+                    VideoExporter.getVideosDir(app),
+                    VideoExporter.buildVideoFileName(savedClip, ReelAspectRatio.VERTICAL_9_16)
+                )
+                val profile = snapshot.creatorProfile
+                val options = ReelVideoOptions(
+                    aspectRatio = ReelAspectRatio.VERTICAL_9_16,
+                    theme = profile.defaultTheme,
+                    hookHeadline = hook.visualHeadlineAr,
+                    hookTriggerLabel = hook.triggerLabel,
+                    hookDurationMs = 3_000L,
+                    showHookAlwaysSmall = true,
+                    showFollowCta = true,
+                    followCtaText = profile.defaultCtaText.ifBlank { kit.ctaLineAr.take(28).ifBlank { "تابعني للمزيد ✨" } },
+                    subtitleText = kit.fullScriptAr,
+                    secondaryText = kit.fullScriptArabizi,
+                    showArabicSubtitle = true,
+                    showSecondarySubtitle = kit.fullScriptArabizi.isNotBlank(),
+                    karaokeSubtitles = true,
+                    showWaveform = true,
+                    hookSfx = profile.defaultHookSfx,
+                    ambientBed = profile.defaultAmbientBed,
+                    handleText = profile.handleText
+                )
+
+                val rendered = ReelVideoRenderer.renderReelMp4(
+                    context = app,
+                    clip = savedClip,
+                    options = options,
+                    outputFile = outFile,
+                    onProgress = { renderPct ->
+                        _uiState.update { current ->
+                            current.copy(
+                                expressPipeline = current.expressPipeline.copy(
+                                    progress = 0.56f + 0.44f * renderPct
+                                )
+                            )
+                        }
+                    }
+                )
+                VideoExporter.pruneOldVideos(app, maxCount = 10)
+                val updatedVideos = VideoExporter.listSavedVideos(app)
+                val viralHook = hook.toViralHook()
+                _uiState.update { current ->
+                    current.copy(
+                        activeTab = AppTab.VIDEO,
+                        reelSelectedClipId = savedClip.id,
+                        generatedVideoFile = rendered,
+                        savedVideos = updatedVideos,
+                        pendingVideoHookOverride = viralHook,
+                        activePublicationKit = kit,
+                        expressPipeline = ExpressPipelineState(),
+                        toastMessage = "Reel Express prêt avec voix, karaoké et hashtags DZ !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update {
+                    it.copy(expressPipeline = ExpressPipelineState())
+                }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Express Hook-to-Reel pipeline failed", e)
+                val msg = hookAssistantService.friendlyErrorMessage(e)
+                _uiState.update {
+                    it.copy(
+                        expressPipeline = ExpressPipelineState(errorMessage = msg),
+                        toastMessage = msg
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelExpressPipeline() {
+        expressJob?.cancel()
+        expressJob = null
+        _uiState.update {
+            it.copy(
+                expressPipeline = ExpressPipelineState(),
+                toastMessage = "Création Express annulée."
+            )
+        }
+    }
+
+    fun generatePublicationKitForClip(clip: AudioClipEntity, hookHeadline: String) {
+        if (_uiState.value.isGeneratingPublicationKit) return
+        val script = clip.darijaArabic.ifBlank { clip.sourceText }.trim()
+        if (script.isEmpty()) {
+            _uiState.update { it.copy(toastMessage = "Aucun texte disponible pour ce clip.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingPublicationKit = true) }
+            try {
+                val kit = hookAssistantService.generatePublicationKitForClip(
+                    clipTitle = clip.title,
+                    scriptText = script,
+                    hookHeadline = hookHeadline,
+                    dialect = DialectRegion.fromId(clip.dialectId)
+                )
+                _uiState.update {
+                    it.copy(
+                        isGeneratingPublicationKit = false,
+                        activePublicationKit = kit,
+                        toastMessage = "Kit publication DZ prêt (légende & hashtags) !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isGeneratingPublicationKit = false) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Publication kit generation failed", e)
+                _uiState.update {
+                    it.copy(
+                        isGeneratingPublicationKit = false,
+                        toastMessage = hookAssistantService.friendlyErrorMessage(e)
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteSavedVideo(video: SavedVideoItem) {
+        VideoExporter.deleteVideoFile(video.filePath)
+        _uiState.update { current ->
+            val currentGenerated = current.generatedVideoFile?.takeIf {
+                it.absolutePath != video.filePath
+            }
+            current.copy(
+                generatedVideoFile = currentGenerated,
+                savedVideos = VideoExporter.listSavedVideos(getApplication()),
+                toastMessage = "Vidéo supprimée."
+            )
+        }
+    }
+
+    fun shareGeneratedVideo(videoFile: File, clip: AudioClipEntity?) {
+        when (val result = VideoExporter.shareVideo(getApplication(), videoFile, clip)) {
+            is ExportResult.Success -> _uiState.update { it.copy(toastMessage = result.message) }
+            is ExportResult.Error -> _uiState.update { it.copy(toastMessage = result.message) }
+        }
+    }
+
+    fun saveGeneratedVideoToGallery(videoFile: File, clip: AudioClipEntity?, aspectRatio: ReelAspectRatio) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            try {
+                when (val result = VideoExporter.saveVideoToGallery(getApplication(), videoFile, clip, aspectRatio)) {
+                    is ExportResult.Success -> _uiState.update { it.copy(toastMessage = result.message) }
+                    is ExportResult.Error -> _uiState.update { it.copy(toastMessage = result.message) }
+                }
+            } finally {
+                _uiState.update { it.copy(isExporting = false) }
+            }
+        }
+    }
+
+    fun exportGeneratedVideoToUri(videoFile: File, targetUri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            try {
+                when (val result = VideoExporter.writeVideoToUri(getApplication(), videoFile, targetUri)) {
+                    is ExportResult.Success -> _uiState.update { it.copy(toastMessage = result.message) }
+                    is ExportResult.Error -> _uiState.update { it.copy(toastMessage = result.message) }
+                }
+            } finally {
+                _uiState.update { it.copy(isExporting = false) }
             }
         }
     }
 
     override fun onCleared() {
+        expressJob?.cancel()
+        videoRenderJob?.cancel()
+        voiceRecorder.release()
+        localTtsEngine.release()
         player.release()
         super.onCleared()
     }
 
     companion object {
         private const val TAG = "SawtDzViewModel"
+        const val MIX_PREVIEW_CLIP_ID = -999_001L
     }
 }
