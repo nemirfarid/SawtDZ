@@ -21,10 +21,16 @@ object VideoExporter {
 
     fun buildVideoFileName(
         clip: AudioClipEntity,
-        aspectRatio: ReelAspectRatio = ReelAspectRatio.VERTICAL_9_16
+        aspectRatio: ReelAspectRatio = ReelAspectRatio.VERTICAL_9_16,
+        variantTag: String? = null
     ): String {
         val base = WavAudioUtils.sanitizeFileName(clip.title)
-        return "${base}_${clip.id}_${aspectRatio.id}.mp4"
+        val cleanTag = variantTag?.trim()?.uppercase()?.filter { it.isLetterOrDigit() }.orEmpty()
+        return if (cleanTag.isNotEmpty()) {
+            "${base}_${clip.id}_${aspectRatio.id}_var${cleanTag}.mp4"
+        } else {
+            "${base}_${clip.id}_${aspectRatio.id}.mp4"
+        }
     }
 
     fun getVideosDir(context: Context): File =
@@ -33,21 +39,24 @@ object VideoExporter {
     fun listSavedVideos(context: Context): List<com.example.data.model.SavedVideoItem> {
         val dir = File(context.filesDir, "videos")
         if (!dir.exists()) return emptyList()
+        val variantRegex = Regex("_var([A-Z0-9]+)\\.mp4$", RegexOption.IGNORE_CASE)
         return dir.listFiles()
             ?.filter { it.isFile && it.extension.equals("mp4", ignoreCase = true) && it.length() > 0L }
             ?.sortedByDescending { it.lastModified() }
             ?.map { file ->
                 val ratio = when {
-                    file.name.contains("_4x5.") -> ReelAspectRatio.PORTRAIT_4_5
-                    file.name.contains("_1x1.") -> ReelAspectRatio.SQUARE_1_1
+                    file.name.contains("_4x5") -> ReelAspectRatio.PORTRAIT_4_5
+                    file.name.contains("_1x1") -> ReelAspectRatio.SQUARE_1_1
                     else -> ReelAspectRatio.VERTICAL_9_16
                 }
+                val varTag = variantRegex.find(file.name)?.groupValues?.getOrNull(1)?.uppercase().orEmpty()
                 com.example.data.model.SavedVideoItem(
                     filePath = file.absolutePath,
                     fileName = file.name,
                     fileSizeBytes = file.length(),
                     lastModifiedMs = file.lastModified(),
-                    aspectRatio = ratio
+                    aspectRatio = ratio,
+                    variantTag = varTag
                 )
             } ?: emptyList()
     }

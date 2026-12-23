@@ -8,11 +8,15 @@ import com.example.data.audio.VideoExporter
 import com.example.data.model.AudioClipEntity
 import com.example.data.model.ClipCategory
 import com.example.data.model.ReelAspectRatio
+import com.example.data.model.ReelPhotoPack
+import com.example.data.model.ReelPhotoPackCatalog
 import com.example.data.model.ReelSubtitleEngine
 import com.example.data.model.ReelVideoOptions
+import com.example.data.model.SlideTransitionStyle
 import com.example.data.model.SlideshowMath
 import com.example.data.model.ViralHookLibrary
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -172,23 +176,56 @@ class ReelVideoTest {
     }
 
     @Test
-    fun viralHookLibrary_defaultHookAndOptionsEnforceThreeSecondHookAndCta() {
+    fun viralHookLibrary_defaultHookAndCleanVideoOptionsWithToggleHelpers() {
         val clip = sampleClip(
             title = "Clip neutre",
             sourceText = "Bonjour tout le monde",
             category = ClipCategory.PODCAST.id
         )
         val defaultHook = ViralHookLibrary.defaultHookFor(clip)
-        val options = ReelVideoOptions()
+        val options = ReelVideoOptions(secondaryText = "Salam khoya", handleText = "@sawtdz")
 
         assertTrue(defaultHook.headlineAr.isNotBlank())
         assertTrue(defaultHook.triggerLabel.isNotBlank())
         assertTrue(defaultHook.id.startsWith("pod_"))
         assertEquals(3_000L, options.hookDurationMs)
         assertTrue(options.showHookAlwaysSmall)
-        assertTrue(options.showFollowCta)
         assertTrue(options.followCtaText.isNotBlank())
         assertTrue(options.karaokeSubtitles)
+
+        // Default video must be clean: no text overlays and no waveform
+        assertFalse(options.hasAnyOverlay)
+        assertFalse(options.hasAnyTextOverlay)
+        assertFalse(options.showBranding)
+        assertFalse(options.showHookOverlay)
+        assertFalse(options.showArabicSubtitle)
+        assertFalse(options.showSecondarySubtitle)
+        assertFalse(options.showFollowCta)
+        assertFalse(options.showWaveform)
+        assertFalse(options.showProgressBar)
+        assertFalse(options.showHandle)
+
+        // Preset helpers toggle overlays cleanly
+        val withText = options.withStandardTextOverlays()
+        assertTrue(withText.hasAnyTextOverlay)
+        assertTrue(withText.showHookOverlay)
+        assertTrue(withText.showArabicSubtitle)
+        assertTrue(withText.showSecondarySubtitle)
+        assertTrue(withText.showFollowCta)
+        assertTrue(withText.showProgressBar)
+        assertTrue(withText.showHandle)
+        assertFalse(withText.showWaveform)
+        assertFalse(withText.showBranding)
+
+        val cleaned = withText.copy(showWaveform = true, showBranding = true).withoutOverlays()
+        assertFalse(cleaned.hasAnyOverlay)
+        assertFalse(cleaned.showWaveform)
+        assertFalse(cleaned.showBranding)
+
+        // Default photo pack resolves real bundled Algerian photos
+        val autoPhotos = ReelPhotoPackCatalog.resolveFor(ReelPhotoPack.AUTO, clip)
+        assertTrue(autoPhotos.size >= 3)
+        assertTrue(ReelPhotoPackCatalog.resolveFor(ReelPhotoPack.NONE, clip).isEmpty())
     }
 
     @Test
@@ -289,12 +326,12 @@ class ReelVideoTest {
         val zoomInStart = SlideshowMath.kenBurnsTransform(slideIndex = 0, slideProgress = 0f)
         val zoomInEnd = SlideshowMath.kenBurnsTransform(slideIndex = 0, slideProgress = 1f)
         assertTrue(zoomInEnd.scale > zoomInStart.scale)
-        assertTrue(zoomInStart.scale >= 1.02f && zoomInEnd.scale <= 1.14f)
+        assertTrue(zoomInStart.scale >= 1.04f && zoomInEnd.scale <= 1.20f)
 
         val zoomOutStart = SlideshowMath.kenBurnsTransform(slideIndex = 1, slideProgress = 0f)
         val zoomOutEnd = SlideshowMath.kenBurnsTransform(slideIndex = 1, slideProgress = 1f)
         assertTrue(zoomOutEnd.scale < zoomOutStart.scale)
-        assertTrue(zoomOutEnd.scale >= 1.02f && zoomOutStart.scale <= 1.14f)
+        assertTrue(zoomOutEnd.scale >= 1.04f && zoomOutStart.scale <= 1.20f)
     }
 
     @Test
@@ -308,4 +345,66 @@ class ReelVideoTest {
         )
         assertEquals(listOf("a", "b", "c", "d", "e", "f"), many.resolvedBackgroundUris())
     }
+
+    @Test
+    fun hookPunchScale_zoomsDuringFirstThreeSecondsAndResetsAfter() {
+        val disabled = SlideshowMath.hookPunchScale(positionMs = 400L, hookDurationMs = 3_000L, enabled = false)
+        val atStart = SlideshowMath.hookPunchScale(positionMs = 0L, hookDurationMs = 3_000L, enabled = true)
+        val atPeak = SlideshowMath.hookPunchScale(positionMs = 260L, hookDurationMs = 3_000L, enabled = true)
+        val atMiddle = SlideshowMath.hookPunchScale(positionMs = 1_500L, hookDurationMs = 3_000L, enabled = true)
+        val afterHook = SlideshowMath.hookPunchScale(positionMs = 3_200L, hookDurationMs = 3_000L, enabled = true)
+
+        assertEquals(1f, disabled, 0.0001f)
+        assertEquals(1f, atStart, 0.0001f)
+        assertTrue("Expected noticeable hook zoom > 1.08, got $atPeak", atPeak > 1.08f)
+        assertTrue("Expected hook zoom easing back toward 1.0, got $atMiddle", atMiddle in 1.001f..atPeak)
+        assertEquals(1f, afterHook, 0.0001f)
+    }
+
+    @Test
+    fun transitionState_computesDistinctOffsetsScalesAndAlphasPerStyle() {
+        val slideEven = SlideshowMath.transitionState(
+            slideIndex = 0,
+            blendAlpha = 0.5f,
+            style = SlideTransitionStyle.SLIDE_LEFT
+        )
+        val slideOdd = SlideshowMath.transitionState(
+            slideIndex = 1,
+            blendAlpha = 0.5f,
+            style = SlideTransitionStyle.SLIDE_LEFT
+        )
+        assertTrue(slideEven.outgoingOffsetX < 0f && slideEven.incomingOffsetX > 0f)
+        assertTrue(slideOdd.outgoingOffsetX > 0f && slideOdd.incomingOffsetX < 0f)
+
+        val zoomPush = SlideshowMath.transitionState(
+            slideIndex = 0,
+            blendAlpha = 0.5f,
+            style = SlideTransitionStyle.ZOOM_PUSH
+        )
+        assertTrue(zoomPush.outgoingExtraScale > 1.0f)
+        assertTrue(zoomPush.incomingExtraScale > 1.0f)
+        assertEquals(0f, zoomPush.outgoingOffsetX, 0.0001f)
+
+        val crossfade = SlideshowMath.transitionState(
+            slideIndex = 0,
+            blendAlpha = 0.4f,
+            style = SlideTransitionStyle.CROSSFADE
+        )
+        assertEquals(0f, crossfade.outgoingOffsetX, 0.0001f)
+        assertEquals(1f, crossfade.outgoingExtraScale, 0.0001f)
+        assertTrue(crossfade.incomingAlpha in 0.2f..0.6f)
+    }
+
+    @Test
+    fun buildVideoFileName_appendsVariantTagForAbTesting() {
+        val clip = sampleClip(title = "Reel Test", sourceText = "Test")
+        val variantB = VideoExporter.buildVideoFileName(
+            clip = clip,
+            aspectRatio = ReelAspectRatio.VERTICAL_9_16,
+            variantTag = "b"
+        )
+        assertTrue("Expected variant suffix _varB.mp4, got $variantB", variantB.endsWith("_9x16_varB.mp4"))
+        assertTrue(VideoExporter.buildVideoFileName(clip, ReelAspectRatio.VERTICAL_9_16, variantTag = " ").endsWith("_9x16.mp4"))
+    }
 }
+

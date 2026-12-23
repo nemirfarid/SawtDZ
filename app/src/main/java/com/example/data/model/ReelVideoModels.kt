@@ -38,12 +38,94 @@ enum class CaptionPosition(val id: String, val labelFr: String) {
     BOTTOM("bottom", "Bas")
 }
 
+enum class ReelPhotoPack(val id: String, val labelFr: String) {
+    AUTO("auto", "Auto"),
+    ALGER("alger", "Alger"),
+    COMMERCE("commerce", "Boutique"),
+    SAHARA("sahara", "Sahara"),
+    STUDIO("studio", "Studio"),
+    NONE("none", "Dégradé");
+
+    companion object {
+        fun fromId(id: String): ReelPhotoPack = entries.firstOrNull { it.id == id } ?: AUTO
+    }
+}
+
+enum class SlideTransitionStyle(val id: String, val labelFr: String) {
+    SLIDE_LEFT("slide_left", "Slide"),
+    ZOOM_PUSH("zoom_push", "Zoom Pro"),
+    CROSSFADE("crossfade", "Fondu");
+
+    companion object {
+        fun fromId(id: String): SlideTransitionStyle = entries.firstOrNull { it.id == id } ?: SLIDE_LEFT
+    }
+}
+
+enum class CinemaColorGrade(
+    val id: String,
+    val labelFr: String,
+    val descriptionFr: String,
+    val swatchArgb: Int
+) {
+    NATURAL("natural", "Naturel", "Couleurs fidèles d’origine", 0xFF8CA0A8.toInt()),
+    GOLDEN_ALGIERS("golden_algiers", "Alger Doré", "Lumière chaude et noirs soyeux", 0xFFE8B86D.toInt()),
+    TEAL_ORANGE("teal_orange", "Ciné Pro", "Contraste cinéma teal & ambre", 0xFF3E8E9E.toInt()),
+    WARM_SAHARA("warm_sahara", "Sahara", "Ambiance solaire et dorée", 0xFFD98245.toInt()),
+    NIGHT_CONTRAST("night_contrast", "Nuit HD", "Contraste profond et éclat net", 0xFF425C7A.toInt()),
+    FILM_BW("film_bw", "Noir & Blanc", "Argentique intemporel contrasté", 0xFF5A5D62.toInt());
+
+    /**
+     * Pure-JVM 4x5 color matrix shared identically between Compose preview ColorFilter
+     * and offscreen Canvas ColorMatrixColorFilter during MP4 rendering.
+     */
+    fun colorMatrixValues(): FloatArray? = when (this) {
+        NATURAL -> null
+        GOLDEN_ALGIERS -> floatArrayOf(
+            1.10f, 0.04f, 0.00f, 0f, 8f,
+            0.02f, 1.04f, 0.00f, 0f, 4f,
+            0.00f, 0.00f, 0.90f, 0f, -6f,
+            0f,    0f,    0f,    1f, 0f
+        )
+        TEAL_ORANGE -> floatArrayOf(
+            1.12f, 0.03f, -0.04f, 0f, 4f,
+            -0.02f, 1.05f, 0.03f, 0f, 0f,
+            -0.05f, 0.05f, 1.12f, 0f, 2f,
+            0f,     0f,    0f,    1f, 0f
+        )
+        WARM_SAHARA -> floatArrayOf(
+            1.16f, 0.06f, 0.00f, 0f, 10f,
+            0.04f, 1.02f, 0.00f, 0f, 2f,
+            0.00f, 0.00f, 0.80f, 0f, -10f,
+            0f,    0f,    0f,    1f, 0f
+        )
+        NIGHT_CONTRAST -> floatArrayOf(
+            1.12f, 0.00f, 0.00f, 0f, -10f,
+            0.00f, 1.14f, 0.02f, 0f, -8f,
+            0.02f, 0.04f, 1.20f, 0f, -2f,
+            0f,    0f,    0f,    1f, 0f
+        )
+        FILM_BW -> floatArrayOf(
+            0.34f, 0.62f, 0.14f, 0f, -8f,
+            0.34f, 0.62f, 0.14f, 0f, -8f,
+            0.34f, 0.62f, 0.14f, 0f, -8f,
+            0f,    0f,    0f,    1f, 0f
+        )
+    }
+
+    val swatchColor: Color get() = Color(swatchArgb)
+
+    companion object {
+        fun fromId(id: String): CinemaColorGrade = entries.firstOrNull { it.id == id } ?: NATURAL
+    }
+}
+
 data class SavedVideoItem(
     val filePath: String,
     val fileName: String,
     val fileSizeBytes: Long,
     val lastModifiedMs: Long,
-    val aspectRatio: ReelAspectRatio
+    val aspectRatio: ReelAspectRatio,
+    val variantTag: String = ""
 )
 
 enum class ReelVisualTheme(
@@ -124,22 +206,66 @@ data class ReelVideoOptions(
     val hookTriggerLabel: String = "",
     val hookDurationMs: Long = 3_000L,
     val showHookAlwaysSmall: Boolean = true,
-    val showFollowCta: Boolean = true,
+    val showBranding: Boolean = false,
+    val showHookOverlay: Boolean = false,
+    val showFollowCta: Boolean = false,
     val followCtaText: String = "تابعني للمزيد ✨",
     val subtitleText: String = "",
     val secondaryText: String = "",
-    val showArabicSubtitle: Boolean = true,
-    val showSecondarySubtitle: Boolean = true,
+    val showArabicSubtitle: Boolean = false,
+    val showSecondarySubtitle: Boolean = false,
     val karaokeSubtitles: Boolean = true,
-    val showWaveform: Boolean = true,
+    val showWaveform: Boolean = false,
+    val showProgressBar: Boolean = false,
+    val showHandle: Boolean = false,
     val hookSfx: com.example.data.audio.HookSfxType = com.example.data.audio.HookSfxType.WHOOSH,
     val ambientBed: com.example.data.audio.AmbientBedStyle = com.example.data.audio.AmbientBedStyle.NONE,
     val ambientVolume: Float = 0.14f,
+    val customMusicUri: String? = null,
+    val customMusicTitle: String = "",
     val captionPosition: CaptionPosition = CaptionPosition.BOTTOM,
     val handleText: String = "",
+    val photoPackId: String = ReelPhotoPack.AUTO.id,
+    val transitionStyle: SlideTransitionStyle = SlideTransitionStyle.SLIDE_LEFT,
+    val enableHookZoomPunch: Boolean = true,
+    val enableViralPacingReset: Boolean = false,
+    val colorGrade: CinemaColorGrade = CinemaColorGrade.NATURAL,
+    val enableFilmGrain: Boolean = true,
+    val filmGrainIntensity: Float = 0.16f,
+    val vignetteIntensity: Float = 0.24f,
+    val variantTag: String? = null,
+    val backgroundDrawableResIds: List<Int> = emptyList(),
     val backgroundImageUri: String? = null,
     val backgroundImageUris: List<String> = emptyList()
 ) {
+    val hasAnyTextOverlay: Boolean
+        get() = showBranding || showHookOverlay || showArabicSubtitle || showSecondarySubtitle || showFollowCta || showHandle
+
+    val hasAnyOverlay: Boolean
+        get() = hasAnyTextOverlay || showWaveform || showProgressBar
+
+    fun withoutOverlays(): ReelVideoOptions = copy(
+        showBranding = false,
+        showHookOverlay = false,
+        showArabicSubtitle = false,
+        showSecondarySubtitle = false,
+        showFollowCta = false,
+        showWaveform = false,
+        showProgressBar = false,
+        showHandle = false
+    )
+
+    fun withStandardTextOverlays(): ReelVideoOptions = copy(
+        showBranding = false,
+        showHookOverlay = true,
+        showArabicSubtitle = true,
+        showSecondarySubtitle = secondaryText.isNotBlank(),
+        showFollowCta = true,
+        showWaveform = false,
+        showProgressBar = true,
+        showHandle = handleText.isNotBlank()
+    )
+
     /**
      * Returns up to 6 background photo URIs, seamlessly preserving legacy single-photo options.
      */
@@ -178,7 +304,7 @@ object SlideshowMath {
     fun slideStateAt(
         slideCount: Int,
         progress: Float,
-        crossfadeFractionOfSlide: Float = 0.14f
+        crossfadeFractionOfSlide: Float = 0.18f
     ): SlideFrameState {
         if (slideCount <= 1) {
             return SlideFrameState(
@@ -192,7 +318,7 @@ object SlideshowMath {
         val scaled = clamped * slideCount
         val idx = scaled.toInt().coerceIn(0, slideCount - 1)
         val local = (scaled - idx).coerceIn(0f, 1f)
-        val fadeStart = (1f - crossfadeFractionOfSlide.coerceIn(0.04f, 0.35f))
+        val fadeStart = (1f - crossfadeFractionOfSlide.coerceIn(0.05f, 0.35f))
         val blend = if (idx < slideCount - 1 && local >= fadeStart) {
             ((local - fadeStart) / (1f - fadeStart)).coerceIn(0f, 1f)
         } else {
@@ -207,29 +333,153 @@ object SlideshowMath {
     }
 
     /**
-     * Generates smooth alternating zoom-in / zoom-out & pan motion for cinematic Ken Burns slides.
-     * Zoom stays in [1.02f, 1.14f] so photos never reveal black borders.
+     * Generates vivid, realistic alternating zoom-in / zoom-out & diagonal pan motion
+     * for cinematic Ken Burns slides. Scale stays in [1.04f, 1.20f] so photos never show borders.
      */
     fun kenBurnsTransform(slideIndex: Int, slideProgress: Float): KenBurnsTransform {
         val t = slideProgress.coerceIn(0f, 1f)
-        // Smoothstep easing for natural camera deceleration
+        // Smoothstep easing for natural camera glide
         val eased = t * t * (3f - 2f * t)
         val zoomIn = (slideIndex % 2 == 0)
         val scale = if (zoomIn) {
-            1.02f + 0.11f * eased
+            1.04f + 0.15f * eased
         } else {
-            1.13f - 0.11f * eased
+            1.19f - 0.15f * eased
         }
         val panSign = if ((slideIndex / 2) % 2 == 0) 1f else -1f
-        val panX = (eased - 0.5f) * 0.045f * panSign
-        val panY = (0.5f - eased) * 0.032f * (if (zoomIn) 1f else -1f)
+        val panX = (eased - 0.5f) * 0.08f * panSign
+        val panY = (0.5f - eased) * 0.055f * (if (zoomIn) 1f else -1f)
         return KenBurnsTransform(
             scale = scale,
             panXFraction = panX,
             panYFraction = panY
         )
     }
+
+    /**
+     * Dynamic cinema punch-zoom applied during the opening 0–3s hook window
+     * to immediately catch viewer attention even in pure-video mode.
+     */
+    fun hookPunchScale(
+        positionMs: Long,
+        hookDurationMs: Long = 3_000L,
+        enabled: Boolean = true
+    ): Float {
+        if (!enabled || hookDurationMs <= 0L || positionMs < 0L || positionMs > hookDurationMs) {
+            return 1f
+        }
+        val t = (positionMs.toFloat() / hookDurationMs.toFloat()).coerceIn(0f, 1f)
+        return when {
+            positionMs <= 260L -> {
+                val p = (positionMs.toFloat() / 260f).coerceIn(0f, 1f)
+                val easeOut = 1f - (1f - p) * (1f - p)
+                1f + 0.085f * easeOut
+            }
+            positionMs <= 780L -> {
+                val p = ((positionMs - 260L).toFloat() / 520f).coerceIn(0f, 1f)
+                val smooth = p * p * (3f - 2f * p)
+                1.085f - 0.055f * smooth
+            }
+            else -> {
+                val decay = 1f - ((t - 0.26f) / 0.74f).coerceIn(0f, 1f)
+                1f + 0.03f * decay * decay
+            }
+        }
+    }
+
+    /**
+     * Viral 2.6-second visual reset micro-zoom applied after the opening hook window
+     * to match top-performing TikTok / Reels retention pacing.
+     */
+    fun viralPulseScale(
+        positionMs: Long,
+        hookDurationMs: Long = 3_000L,
+        enabled: Boolean = false,
+        intervalMs: Long = 2_600L
+    ): Float {
+        if (!enabled || intervalMs <= 0L || positionMs <= hookDurationMs) return 1f
+        val elapsed = (positionMs - hookDurationMs).coerceAtLeast(0L)
+        val local = (elapsed % intervalMs).toFloat() / intervalMs.toFloat()
+        // Quick crisp punch-in during first 12% of each 2.6s beat, smoothly relaxing back
+        return when {
+            local < 0.12f -> {
+                val p = local / 0.12f
+                1f + 0.048f * (1f - (1f - p) * (1f - p))
+            }
+            local < 0.55f -> {
+                val p = (local - 0.12f) / 0.43f
+                val smooth = p * p * (3f - 2f * p)
+                1.048f - 0.048f * smooth
+            }
+            else -> 1f
+        }
+    }
+
+    /**
+     * Computes eased outgoing/incoming transforms for slide, zoom-push, or crossfade transitions.
+     */
+    fun transitionState(
+        slideIndex: Int,
+        blendAlpha: Float,
+        style: SlideTransitionStyle
+    ): SlideTransitionState {
+        val raw = blendAlpha.coerceIn(0f, 1f)
+        if (raw <= 0.001f) {
+            return SlideTransitionState(
+                outgoingOffsetX = 0f,
+                incomingOffsetX = 0f,
+                outgoingExtraScale = 1f,
+                incomingExtraScale = 1f,
+                outgoingAlpha = 1f,
+                incomingAlpha = 0f
+            )
+        }
+        val eased = if (raw < 0.5f) {
+            4f * raw * raw * raw
+        } else {
+            val f = -2f * raw + 2f
+            1f - (f * f * f) / 2f
+        }
+        return when (style) {
+            SlideTransitionStyle.CROSSFADE -> SlideTransitionState(
+                outgoingOffsetX = 0f,
+                incomingOffsetX = 0f,
+                outgoingExtraScale = 1f,
+                incomingExtraScale = 1f,
+                outgoingAlpha = 1f,
+                incomingAlpha = eased
+            )
+            SlideTransitionStyle.SLIDE_LEFT -> {
+                val dir = if (slideIndex % 2 == 0) -1f else 1f
+                SlideTransitionState(
+                    outgoingOffsetX = eased * dir * 0.92f,
+                    incomingOffsetX = (eased - 1f) * dir,
+                    outgoingExtraScale = 1f + 0.03f * eased,
+                    incomingExtraScale = 1.04f - 0.04f * eased,
+                    outgoingAlpha = 1f - 0.22f * eased,
+                    incomingAlpha = 1f
+                )
+            }
+            SlideTransitionStyle.ZOOM_PUSH -> SlideTransitionState(
+                outgoingOffsetX = 0f,
+                incomingOffsetX = 0f,
+                outgoingExtraScale = 1f + 0.16f * eased,
+                incomingExtraScale = 1.14f - 0.14f * eased,
+                outgoingAlpha = 1f - eased * 0.35f,
+                incomingAlpha = eased
+            )
+        }
+    }
 }
+
+data class SlideTransitionState(
+    val outgoingOffsetX: Float,
+    val incomingOffsetX: Float,
+    val outgoingExtraScale: Float,
+    val incomingExtraScale: Float,
+    val outgoingAlpha: Float,
+    val incomingAlpha: Float
+)
 
 data class ViralHook(
     val id: String,

@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.ai.HookAssistantAiService
+import com.example.data.ai.SceneImageAiService
 import com.example.data.local.WeeklyPlanStore
 import com.example.data.local.WeeklyStreakCalculator
 import com.example.data.model.DialectRegion
@@ -255,4 +256,26 @@ class HookAssistantTest {
         assertEquals(2, WeeklyStreakCalculator.effectiveStreak(2, 101L, 102L))
         assertEquals(0, WeeklyStreakCalculator.effectiveStreak(2, 101L, 104L))
     }
+
+    @Test
+    fun parseScenePlan_filtersBlankPromptsAndAppliesDefaultLabels() {
+        val raw = """
+            {
+              "scenes": [
+                { "labelFr": "Rue d'Alger dorée", "promptEn": "Golden hour cinematic street in Algiers, Mediterranean architecture" },
+                { "labelFr": "Ignorée", "promptEn": "   " },
+                { "labelFr": "", "promptEn": "Minimalist studio microphone warm lighting shallow depth of field" }
+              ]
+            }
+        """.trimIndent()
+
+        val scenes = SceneImageAiService.parseScenePlan(raw)
+
+        assertEquals(2, scenes.size)
+        assertEquals("Rue d'Alger dorée", scenes[0].first)
+        assertTrue(scenes[0].second.contains("Algiers"))
+        assertEquals("Scène 3", scenes[1].first)
+        assertTrue(scenes[1].second.contains("microphone"))
+    }
 }
+

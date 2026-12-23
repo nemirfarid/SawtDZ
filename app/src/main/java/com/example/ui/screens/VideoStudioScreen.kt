@@ -6,6 +6,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -34,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -43,6 +50,8 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.MovieCreation
@@ -89,6 +98,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -109,24 +120,46 @@ import com.example.R
 import com.example.data.audio.AmbientBedStyle
 import com.example.data.audio.HookSfxType
 import com.example.data.audio.PlaybackState
+import com.example.data.audio.TrendingAudioCatalog
 import com.example.data.audio.WavAudioUtils
 import com.example.data.local.CreatorProfile
+import com.example.data.local.PublishChecklistState
+import com.example.data.local.PublishReminderPreset
 import com.example.data.model.AudioClipEntity
 import com.example.data.model.CaptionPosition
+import com.example.data.model.CinemaColorGrade
 import com.example.data.model.ClipSourceKind
 import com.example.data.model.DarijaCatalog
 import com.example.data.model.DialectRegion
 import com.example.data.model.ReelAspectRatio
 import com.example.data.model.ReelFullScriptKit
+import com.example.data.ai.GeneratedSceneAsset
+import com.example.data.model.ReelPhotoPack
+import com.example.data.model.ReelPhotoPackCatalog
 import com.example.data.model.ReelSubtitleEngine
 import com.example.data.model.ReelVideoOptions
 import com.example.data.model.ReelVisualTheme
 import com.example.data.model.SavedVideoItem
+import com.example.data.model.SlideTransitionStyle
 import com.example.data.model.SlideshowMath
+import com.example.data.audio.LocalAudioDecoder
+import com.example.data.model.DiscoveredViralTrend
+import com.example.data.model.HookPlatform
+import com.example.data.model.ViralAdaptationResult
+import com.example.data.model.ViralFixType
+import com.example.data.model.ViralFormatBlueprint
 import com.example.data.model.ViralHook
 import com.example.data.model.ViralHookLibrary
+import com.example.data.model.ViralScoreEngine
+import com.example.ui.components.AudioTrimEditorCard
+import com.example.ui.components.CinemaGradeAndGrainCard
+import com.example.ui.components.CollapsibleSectionCard
+import com.example.ui.components.CoverAndCarouselCard
 import com.example.ui.components.PublicationKitCard
+import com.example.ui.components.PublishChecklistCard
 import com.example.ui.components.VideoPreviewDialog
+import com.example.ui.components.ViralScoreAuditCard
+import com.example.ui.components.ViralTrendAdapterCard
 import com.example.ui.theme.CairoArabicFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -172,6 +205,42 @@ fun VideoStudioScreen(
     isPreparingMixPreview: Boolean = false,
     isMixPreviewPlaying: Boolean = false,
     onTogglePreviewMix: (AudioClipEntity, ReelVideoOptions) -> Unit = { _, _ -> },
+    isGeneratingScenes: Boolean = false,
+    sceneGenerationStatus: String = "",
+    sceneGenerationProgress: Float = 0f,
+    sceneGenerationError: String? = null,
+    generatedSceneUrisByClipId: Map<Long, List<GeneratedSceneAsset>> = emptyMap(),
+    onGenerateAiScenes: (AudioClipEntity, ReelAspectRatio) -> Unit = { _, _ -> },
+    onClearAiScenes: (Long) -> Unit = {},
+    onDuplicateAsVariant: (AudioClipEntity, ReelVideoOptions) -> Unit = { _, _ -> },
+    isTrimmingAudio: Boolean = false,
+    onTrimAndSaveClip: (AudioClipEntity, Float, Float, Boolean) -> Unit = { _, _, _, _ -> },
+    publishChecklist: PublishChecklistState = PublishChecklistState(),
+    onToggleChecklistItem: (String) -> Unit = {},
+    onResetChecklist: () -> Unit = {},
+    onScheduleReminder: (PublishReminderPreset, String) -> Unit = { _, _ -> },
+    onCancelReminder: () -> Unit = {},
+    defaultViralNiche: String = "E-commerce DZ",
+    defaultViralPlatform: HookPlatform = HookPlatform.TIKTOK,
+    isDiscoveringTrends: Boolean = false,
+    discoveredViralTrends: List<DiscoveredViralTrend> = emptyList(),
+    trendError: String? = null,
+    isAdaptingToViral: Boolean = false,
+    activeViralAdaptation: ViralAdaptationResult? = null,
+    viralAdaptError: String? = null,
+    onDiscoverTrends: (String, HookPlatform) -> Unit = { _, _ -> },
+    onAdaptToViralBlueprint: (AudioClipEntity, ViralFormatBlueprint) -> Unit = { _, _ -> },
+    onClearViralAdaptation: () -> Unit = {},
+    isGeneratingCover: Boolean = false,
+    generatedCoverFile: File? = null,
+    isGeneratingCarousel: Boolean = false,
+    generatedCarouselFiles: List<File> = emptyList(),
+    onGenerateCover: (AudioClipEntity, ReelVideoOptions, String, String) -> Unit = { _, _, _, _ -> },
+    onSaveCover: (File) -> Unit = {},
+    onShareCover: (File, String) -> Unit = { _, _ -> },
+    onGenerateCarousel: (AudioClipEntity, ReelVideoOptions, Boolean, String, String) -> Unit = { _, _, _, _, _ -> },
+    onSaveCarousel: (List<File>) -> Unit = {},
+    onShareCarousel: (List<File>, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -259,9 +328,56 @@ fun VideoStudioScreen(
                 val allHooks = remember(aiHooks, localHooks) { aiHooks + localHooks }
                 val defaultHook = remember(selectedClip.id, allHooks) { allHooks.first() }
 
-                var aspectRatio by remember(selectedClip.id) { mutableStateOf(ReelAspectRatio.VERTICAL_9_16) }
+                var aspectRatio by remember(selectedClip.id, creatorProfile.defaultAspectRatioId) {
+                    mutableStateOf(creatorProfile.defaultAspectRatio)
+                }
                 var theme by remember(selectedClip.id, creatorProfile.defaultThemeId) {
                     mutableStateOf(creatorProfile.defaultTheme)
+                }
+                var transitionStyle by remember(selectedClip.id, creatorProfile.defaultTransitionStyleId) {
+                    mutableStateOf(creatorProfile.defaultTransitionStyle)
+                }
+                var enableHookZoomPunch by remember(selectedClip.id) { mutableStateOf(true) }
+                var enableViralPacingReset by remember(selectedClip.id) { mutableStateOf(false) }
+                var colorGrade by remember(selectedClip.id, creatorProfile.defaultColorGradeId) {
+                    mutableStateOf(creatorProfile.defaultColorGrade)
+                }
+                var enableFilmGrain by remember(selectedClip.id, creatorProfile.defaultFilmGrainEnabled) {
+                    mutableStateOf(creatorProfile.defaultFilmGrainEnabled)
+                }
+                var filmGrainIntensity by remember(selectedClip.id) { mutableStateOf(0.16f) }
+                var vignetteIntensity by remember(selectedClip.id) { mutableStateOf(0.24f) }
+                var trimStartFraction by remember(selectedClip.id) { mutableStateOf(0f) }
+                var trimEndFraction by remember(selectedClip.id) { mutableStateOf(1f) }
+                var trimRemoveSilences by remember(selectedClip.id) { mutableStateOf(false) }
+
+                // Collapsible fast-mode flags (collapsed by default for a clean quick workflow)
+                var expandViralScore by remember(selectedClip.id) { mutableStateOf(false) }
+                var expandCoverCarousel by remember(selectedClip.id) { mutableStateOf(false) }
+                var expandViralAdapter by remember(selectedClip.id) { mutableStateOf(false) }
+                var expandOverlays by remember(selectedClip.id) { mutableStateOf(false) }
+                var expandHooks by remember(selectedClip.id) { mutableStateOf(false) }
+                var expandCinemaGrade by remember(selectedClip.id) { mutableStateOf(false) }
+                var expandAudioTrim by remember(selectedClip.id) { mutableStateOf(false) }
+                var expandSoundDesign by remember(selectedClip.id) { mutableStateOf(false) }
+                var expandChecklist by remember(selectedClip.id) { mutableStateOf(false) }
+                var customMusicUri by remember(selectedClip.id) { mutableStateOf<String?>(null) }
+                var customMusicTitle by remember(selectedClip.id) { mutableStateOf("") }
+                val audioPickerLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri: Uri? ->
+                    if (uri != null) {
+                        runCatching {
+                            context.contentResolver.takePersistableUriPermission(
+                                uri,
+                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            )
+                        }
+                        customMusicUri = uri.toString()
+                        customMusicTitle = LocalAudioDecoder.queryDisplayName(context, uri)
+                        onResetGenerated()
+                        onCopiedNotice("Musique importée : $customMusicTitle")
+                    }
                 }
                 var hookHeadline by remember(selectedClip.id) { mutableStateOf(defaultHook.headlineAr) }
                 var hookTriggerLabel by remember(selectedClip.id) { mutableStateOf(defaultHook.triggerLabel) }
@@ -271,7 +387,10 @@ fun VideoStudioScreen(
                     hookTriggerLabel = override.triggerLabel
                     onConsumeExternalHookOverride()
                 }
-                var showFollowCta by remember(selectedClip.id) { mutableStateOf(true) }
+                val startWithText = !creatorProfile.defaultCleanMode
+                var showBranding by remember(selectedClip.id, creatorProfile.defaultCleanMode) { mutableStateOf(false) }
+                var showHookOverlay by remember(selectedClip.id, creatorProfile.defaultCleanMode) { mutableStateOf(startWithText) }
+                var showFollowCta by remember(selectedClip.id, creatorProfile.defaultCleanMode) { mutableStateOf(startWithText) }
                 var followCtaText by remember(selectedClip.id, creatorProfile.defaultCtaText) {
                     mutableStateOf(creatorProfile.defaultCtaText)
                 }
@@ -279,12 +398,16 @@ fun VideoStudioScreen(
                     mutableStateOf(selectedClip.darijaArabic.ifBlank { selectedClip.sourceText })
                 }
                 var secondaryText by remember(selectedClip.id) { mutableStateOf(selectedClip.darijaArabizi) }
-                var showArabic by remember(selectedClip.id) { mutableStateOf(true) }
-                var showSecondary by remember(selectedClip.id) {
-                    mutableStateOf(selectedClip.darijaArabizi.isNotBlank())
+                var showArabic by remember(selectedClip.id, creatorProfile.defaultCleanMode) { mutableStateOf(startWithText) }
+                var showSecondary by remember(selectedClip.id, creatorProfile.defaultCleanMode) {
+                    mutableStateOf(startWithText && selectedClip.darijaArabizi.isNotBlank())
                 }
                 var karaokeSubtitles by remember(selectedClip.id) { mutableStateOf(true) }
-                var showWaveform by remember(selectedClip.id) { mutableStateOf(true) }
+                var showWaveform by remember(selectedClip.id) { mutableStateOf(false) }
+                var showProgressBar by remember(selectedClip.id, creatorProfile.defaultCleanMode) { mutableStateOf(startWithText) }
+                var showHandle by remember(selectedClip.id, creatorProfile.defaultCleanMode, creatorProfile.handleText) {
+                    mutableStateOf(startWithText && creatorProfile.handleText.isNotBlank())
+                }
                 var captionPosition by remember(selectedClip.id) { mutableStateOf(CaptionPosition.BOTTOM) }
                 var handleText by remember(creatorProfile.handleText) { mutableStateOf(creatorProfile.handleText) }
                 var hookSfx by remember(selectedClip.id, creatorProfile.defaultHookSfxId) {
@@ -294,16 +417,27 @@ fun VideoStudioScreen(
                     mutableStateOf(creatorProfile.defaultAmbientBed)
                 }
                 var ambientVolume by remember(selectedClip.id) { mutableStateOf(0.14f) }
-                var backgroundImageUris by remember(selectedClip.id) { mutableStateOf<List<String>>(emptyList()) }
+                var photoPack by remember(selectedClip.id, creatorProfile.defaultPhotoPackId) {
+                    mutableStateOf(creatorProfile.defaultPhotoPack)
+                }
+                var galleryImageUris by remember(selectedClip.id) { mutableStateOf<List<String>>(emptyList()) }
+                val aiScenes = generatedSceneUrisByClipId[selectedClip.id].orEmpty()
+                val backgroundImageUris = remember(galleryImageUris, aiScenes) {
+                    if (galleryImageUris.isNotEmpty()) galleryImageUris else aiScenes.map { it.uriString }
+                }
                 // 0 = 0-3s Hook Burst, 1 = Corps, 2 = Fin CTA
                 var previewMoment by remember(selectedClip.id) { mutableStateOf(0) }
+
+                val bundledResIds = remember(photoPack, selectedClip.id, selectedClip.category) {
+                    ReelPhotoPackCatalog.resolveFor(photoPack, selectedClip)
+                }
 
                 val multiPhotoPickerLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.PickMultipleVisualMedia(ReelVideoOptions.MAX_SLIDESHOW_PHOTOS)
                 ) { uris: List<Uri> ->
                     if (uris.isNotEmpty()) {
                         val added = uris.map { it.toString() }
-                        backgroundImageUris = (backgroundImageUris + added)
+                        galleryImageUris = (galleryImageUris + added)
                             .distinct()
                             .take(ReelVideoOptions.MAX_SLIDESHOW_PHOTOS)
                         onResetGenerated()
@@ -312,19 +446,24 @@ fun VideoStudioScreen(
 
                 val previewBitmaps by produceState<List<ImageBitmap>>(
                     initialValue = emptyList(),
-                    backgroundImageUris
+                    backgroundImageUris,
+                    bundledResIds
                 ) {
-                    value = if (backgroundImageUris.isEmpty()) {
-                        emptyList()
-                    } else {
-                        withContext(Dispatchers.IO) {
+                    value = withContext(Dispatchers.IO) {
+                        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                        if (backgroundImageUris.isNotEmpty()) {
                             backgroundImageUris.mapNotNull { uriStr ->
                                 runCatching {
                                     val uri = Uri.parse(uriStr)
-                                    val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
                                     context.contentResolver.openInputStream(uri)?.use { stream ->
                                         BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
                                     }
+                                }.getOrNull()
+                            }
+                        } else {
+                            bundledResIds.mapNotNull { resId ->
+                                runCatching {
+                                    BitmapFactory.decodeResource(context.resources, resId, opts)?.asImageBitmap()
                                 }.getOrNull()
                             }
                         }
@@ -338,6 +477,8 @@ fun VideoStudioScreen(
                     hookTriggerLabel = hookTriggerLabel,
                     hookDurationMs = 3_000L,
                     showHookAlwaysSmall = true,
+                    showBranding = showBranding,
+                    showHookOverlay = showHookOverlay,
                     showFollowCta = showFollowCta,
                     followCtaText = followCtaText,
                     subtitleText = subtitleText,
@@ -346,14 +487,34 @@ fun VideoStudioScreen(
                     showSecondarySubtitle = showSecondary,
                     karaokeSubtitles = karaokeSubtitles,
                     showWaveform = showWaveform,
+                    showProgressBar = showProgressBar,
+                    showHandle = showHandle,
                     captionPosition = captionPosition,
                     handleText = handleText,
+                    photoPackId = photoPack.id,
+                    transitionStyle = transitionStyle,
+                    enableHookZoomPunch = enableHookZoomPunch,
+                    enableViralPacingReset = enableViralPacingReset,
+                    colorGrade = colorGrade,
+                    enableFilmGrain = enableFilmGrain,
+                    filmGrainIntensity = filmGrainIntensity,
+                    vignetteIntensity = vignetteIntensity,
+                    backgroundDrawableResIds = if (backgroundImageUris.isEmpty()) bundledResIds else emptyList(),
                     backgroundImageUri = backgroundImageUris.firstOrNull(),
                     backgroundImageUris = backgroundImageUris,
                     hookSfx = hookSfx,
                     ambientBed = ambientBed,
-                    ambientVolume = ambientVolume
+                    ambientVolume = ambientVolume,
+                    customMusicUri = customMusicUri,
+                    customMusicTitle = customMusicTitle
                 )
+
+                val effectivePhotoCount = remember(backgroundImageUris, bundledResIds) {
+                    if (backgroundImageUris.isNotEmpty()) backgroundImageUris.size else bundledResIds.size
+                }
+                val viralScoreReport = remember(selectedClip, options, effectivePhotoCount) {
+                    ViralScoreEngine.evaluate(selectedClip, options, effectivePhotoCount)
+                }
 
                 val isActive = playbackState.activeClipId == selectedClip.id || isMixPreviewPlaying
                 val isPlaying = isActive && playbackState.isPlaying
@@ -468,39 +629,263 @@ fun VideoStudioScreen(
                             }
                         )
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        listOf("0–3s Hook", "Corps", "Fin CTA").forEachIndexed { idx, label ->
-                            FilterChip(
-                                selected = !isPlaying && previewMoment == idx,
-                                onClick = { previewMoment = idx },
-                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                modifier = Modifier.testTag("video_preview_moment_$idx")
+                    if (options.hasAnyOverlay) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf("0–3s Hook", "Corps", "Fin CTA").forEachIndexed { idx, label ->
+                                FilterChip(
+                                    selected = !isPlaying && previewMoment == idx,
+                                    onClick = { previewMoment = idx },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.testTag("video_preview_moment_$idx")
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                        ) {
+                            Text(
+                                text = if (previewBitmaps.isNotEmpty()) {
+                                    "Vidéo pure · ${previewBitmaps.size} photo(s) animée(s), sans écrit ni wave"
+                                } else {
+                                    "Vidéo pure · Fond dégradé, sans écrit ni wave"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
                     }
                 }
 
-                // 2b. Viral 3-Second Hooks Selector (Context-aware + AI Generator)
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.28f),
-                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("video_viral_hooks_card")
+                // 2a. Collapsible Overlay Controls (Clean Video Mode by default in fast mode)
+                CollapsibleSectionCard(
+                    title = "Affichage sur la vidéo (écrits & wave)",
+                    subtitle = if (!options.hasAnyOverlay) {
+                        "Mode propre actif : aucun écrit ni onde sonore"
+                    } else {
+                        "Personnalisez les éléments affichés dans le MP4"
+                    },
+                    expanded = expandOverlays,
+                    onToggleExpanded = { expandOverlays = !expandOverlays },
+                    leadingIcon = if (options.hasAnyOverlay) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                    badgeText = if (!options.hasAnyOverlay) "Pure" else "Actifs",
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                    testTag = "video_overlay_controls_card"
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val isClean = !options.hasAnyOverlay
+                            if (isClean) {
+                                Button(
+                                    onClick = {
+                                        showBranding = false
+                                        showHookOverlay = false
+                                        showArabic = false
+                                        showSecondary = false
+                                        showFollowCta = false
+                                        showWaveform = false
+                                        showProgressBar = false
+                                        showHandle = false
+                                        onResetGenerated()
+                                    },
+                                    enabled = !isRendering,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("video_clean_mode_button")
+                                ) {
+                                    Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Vidéo pure", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = {
+                                        showBranding = false
+                                        showHookOverlay = false
+                                        showArabic = false
+                                        showSecondary = false
+                                        showFollowCta = false
+                                        showWaveform = false
+                                        showProgressBar = false
+                                        showHandle = false
+                                        onResetGenerated()
+                                    },
+                                    enabled = !isRendering,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("video_clean_mode_button")
+                                ) {
+                                    Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Vidéo pure", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+
+                            FilledTonalButton(
+                                onClick = {
+                                    showBranding = false
+                                    showHookOverlay = true
+                                    showArabic = true
+                                    showSecondary = secondaryText.isNotBlank()
+                                    showFollowCta = true
+                                    showWaveform = false
+                                    showProgressBar = true
+                                    showHandle = handleText.isNotBlank()
+                                    previewMoment = 0
+                                    onResetGenerated()
+                                },
+                                enabled = !isRendering,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("video_show_text_button")
+                            ) {
+                                Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Afficher textes", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+
+                        OverlayToggleRow(
+                            label = "Badge SawtDZ & titre",
+                            checked = showBranding,
+                            enabled = !isRendering,
+                            testTag = "video_toggle_branding",
+                            onCheckedChange = {
+                                showBranding = it
+                                onResetGenerated()
+                            }
+                        )
+                        OverlayToggleRow(
+                            label = "Bandeau Hook (0–3 s)",
+                            checked = showHookOverlay,
+                            enabled = !isRendering,
+                            testTag = "video_toggle_hook",
+                            onCheckedChange = {
+                                showHookOverlay = it
+                                if (it) previewMoment = 0
+                                onResetGenerated()
+                            }
+                        )
+                        OverlayToggleRow(
+                            label = "Sous-titres daridja",
+                            checked = showArabic,
+                            enabled = !isRendering,
+                            testTag = "video_toggle_arabic_sub",
+                            onCheckedChange = {
+                                showArabic = it
+                                if (it) previewMoment = 1
+                                onResetGenerated()
+                            }
+                        )
+                        AnimatedVisibility(visible = showArabic) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Mode karaoké mot par mot",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Switch(
+                                    checked = karaokeSubtitles,
+                                    onCheckedChange = {
+                                        karaokeSubtitles = it
+                                        onResetGenerated()
+                                    },
+                                    enabled = !isRendering,
+                                    modifier = Modifier.testTag("video_karaoke_switch")
+                                )
+                            }
+                        }
+                        OverlayToggleRow(
+                            label = "Sous-titre Arabizi / traduction",
+                            checked = showSecondary,
+                            enabled = !isRendering,
+                            testTag = "video_toggle_secondary_sub",
+                            onCheckedChange = {
+                                showSecondary = it
+                                if (it) previewMoment = 1
+                                onResetGenerated()
+                            }
+                        )
+                        OverlayToggleRow(
+                            label = "Appel à s’abonner (2 dernières sec.)",
+                            checked = showFollowCta,
+                            enabled = !isRendering,
+                            testTag = "video_toggle_cta",
+                            onCheckedChange = {
+                                showFollowCta = it
+                                if (it) previewMoment = 2
+                                onResetGenerated()
+                            }
+                        )
+                        OverlayToggleRow(
+                            label = "Onde sonore animée (wave)",
+                            checked = showWaveform,
+                            enabled = !isRendering,
+                            testTag = "video_toggle_waveform",
+                            onCheckedChange = {
+                                showWaveform = it
+                                onResetGenerated()
+                            }
+                        )
+                        OverlayToggleRow(
+                            label = "Barre de progression & chrono",
+                            checked = showProgressBar,
+                            enabled = !isRendering,
+                            testTag = "video_toggle_progress",
+                            onCheckedChange = {
+                                showProgressBar = it
+                                onResetGenerated()
+                            }
+                        )
+                        OverlayToggleRow(
+                            label = "Signature réseau (@compte)",
+                            checked = showHandle,
+                            enabled = !isRendering,
+                            testTag = "video_toggle_handle",
+                            onCheckedChange = {
+                                showHandle = it
+                                onResetGenerated()
+                            }
+                        )
+                }
+
+                // 2b. Collapsible Viral 3-Second Hooks Selector (Context-aware + AI Generator)
+                CollapsibleSectionCard(
+                    title = "Hook viral · 3 premières secondes",
+                    subtitle = "Optimisé selon le contexte pour stopper le scroll",
+                    expanded = expandHooks,
+                    onToggleExpanded = { expandHooks = !expandHooks },
+                    leadingIcon = Icons.Rounded.AutoAwesome,
+                    badgeText = hookTriggerLabel.take(14).ifBlank { "Hook" },
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.24f),
+                    borderColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f),
+                    testTag = "video_viral_hooks_card"
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Hook viral · 3 premières secondes",
@@ -622,24 +1007,11 @@ fun VideoStudioScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        if (!showHookOverlay) {
                             Text(
-                                text = "Appel à s’abonner (2 dernières sec.)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Switch(
-                                checked = showFollowCta,
-                                onCheckedChange = {
-                                    showFollowCta = it
-                                    if (it) previewMoment = 2
-                                    onResetGenerated()
-                                },
-                                enabled = !isRendering
+                                text = "Bandeau Hook masqué sur la vidéo. Activez « Bandeau Hook (0–3 s) » ci-dessus pour l’afficher.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         AnimatedVisibility(visible = showFollowCta) {
@@ -656,7 +1028,6 @@ fun VideoStudioScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
-                    }
                 }
 
                 // 3. Format & Layout Card
@@ -762,50 +1133,171 @@ fun VideoStudioScreen(
                             }
                         }
 
+                        AnimatedVisibility(visible = showArabic || showSecondary) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Position des sous-titres",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    CaptionPosition.entries.forEachIndexed { index, pos ->
+                                        SegmentedButton(
+                                            selected = captionPosition == pos,
+                                            onClick = {
+                                                captionPosition = pos
+                                                onResetGenerated()
+                                            },
+                                            enabled = !isRendering,
+                                            shape = SegmentedButtonDefaults.itemShape(
+                                                index = index,
+                                                count = CaptionPosition.entries.size
+                                            ),
+                                            modifier = Modifier.testTag("video_caption_pos_${pos.id}"),
+                                            label = { Text(pos.labelFr) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Cinema transitions & 0-3s Hook Zoom Punch
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "Position des sous-titres",
+                                text = "Transitions cinéma (30 fps HD)",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                CaptionPosition.entries.forEachIndexed { index, pos ->
+                                SlideTransitionStyle.entries.forEachIndexed { index, style ->
                                     SegmentedButton(
-                                        selected = captionPosition == pos,
+                                        selected = transitionStyle == style,
                                         onClick = {
-                                            captionPosition = pos
+                                            transitionStyle = style
                                             onResetGenerated()
                                         },
                                         enabled = !isRendering,
                                         shape = SegmentedButtonDefaults.itemShape(
                                             index = index,
-                                            count = CaptionPosition.entries.size
+                                            count = SlideTransitionStyle.entries.size
                                         ),
-                                        modifier = Modifier.testTag("video_caption_pos_${pos.id}"),
-                                        label = { Text(pos.labelFr) }
+                                        modifier = Modifier.testTag("video_transition_${style.id}"),
+                                        label = { Text(style.labelFr, maxLines = 1) }
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Zoom d’accroche dynamique (0–3 s)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Switch(
+                                    checked = enableHookZoomPunch,
+                                    onCheckedChange = {
+                                        enableHookZoomPunch = it
+                                        onResetGenerated()
+                                    },
+                                    enabled = !isRendering,
+                                    modifier = Modifier.testTag("video_hook_zoom_switch")
+                                )
+                            }
+                        }
+
+                        // Realistic animated photo pack selector (bundled offline photos)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Photos réalistes animées (zoom & fondu)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ReelPhotoPack.entries.forEach { pack ->
+                                    FilterChip(
+                                        selected = backgroundImageUris.isEmpty() && photoPack == pack,
+                                        enabled = !isRendering,
+                                        onClick = {
+                                            galleryImageUris = emptyList()
+                                            onClearAiScenes(selectedClip.id)
+                                            photoPack = pack
+                                            onResetGenerated()
+                                        },
+                                        label = { Text(pack.labelFr, maxLines = 1) },
+                                        modifier = Modifier.testTag("video_photo_pack_${pack.id}")
                                     )
                                 }
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Afficher l’onde sonore animée",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Switch(
-                                checked = showWaveform,
-                                onCheckedChange = {
-                                    showWaveform = it
-                                    onResetGenerated()
+                        // AI scene image generation (Firebase AI Logic)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                onClick = {
+                                    galleryImageUris = emptyList()
+                                    onGenerateAiScenes(selectedClip, aspectRatio)
                                 },
-                                enabled = !isRendering
-                            )
+                                enabled = !isRendering && !isGeneratingScenes,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("video_generate_ai_scenes_button")
+                            ) {
+                                if (isGeneratingScenes) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = sceneGenerationStatus.ifBlank { "Génération des scènes IA…" },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (aiScenes.isNotEmpty()) {
+                                            "Régénérer 3 scènes IA pour ce script"
+                                        } else {
+                                            "Générer 3 scènes IA réalistes"
+                                        },
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            if (isGeneratingScenes) {
+                                LinearProgressIndicator(
+                                    progress = { sceneGenerationProgress.coerceIn(0.03f, 1f) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                )
+                            }
+                            if (!sceneGenerationError.isNullOrBlank()) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = sceneGenerationError,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -820,7 +1312,7 @@ fun VideoStudioScreen(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
                                     },
-                                    enabled = !isRendering && backgroundImageUris.size < ReelVideoOptions.MAX_SLIDESHOW_PHOTOS,
+                                    enabled = !isRendering && galleryImageUris.size < ReelVideoOptions.MAX_SLIDESHOW_PHOTOS,
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
@@ -830,9 +1322,9 @@ fun VideoStudioScreen(
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         when {
-                                            backgroundImageUris.isEmpty() -> "Ajouter des photos (diaporama)"
-                                            backgroundImageUris.size >= ReelVideoOptions.MAX_SLIDESHOW_PHOTOS -> "Max ${ReelVideoOptions.MAX_SLIDESHOW_PHOTOS} photos"
-                                            else -> "Ajouter (${backgroundImageUris.size}/${ReelVideoOptions.MAX_SLIDESHOW_PHOTOS})"
+                                            galleryImageUris.isEmpty() -> "Importer mes photos"
+                                            galleryImageUris.size >= ReelVideoOptions.MAX_SLIDESHOW_PHOTOS -> "Max ${ReelVideoOptions.MAX_SLIDESHOW_PHOTOS} photos"
+                                            else -> "Ajouter (${galleryImageUris.size}/${ReelVideoOptions.MAX_SLIDESHOW_PHOTOS})"
                                         },
                                         maxLines = 1
                                     )
@@ -840,23 +1332,27 @@ fun VideoStudioScreen(
                                 if (backgroundImageUris.isNotEmpty()) {
                                     TextButton(
                                         onClick = {
-                                            backgroundImageUris = emptyList()
+                                            galleryImageUris = emptyList()
+                                            onClearAiScenes(selectedClip.id)
                                             onResetGenerated()
                                         },
                                         enabled = !isRendering,
                                         modifier = Modifier.height(48.dp)
                                     ) {
-                                        Text("Tout retirer")
+                                        Text("Revenir aux packs")
                                     }
                                 }
                             }
                             if (previewBitmaps.isNotEmpty()) {
+                                val usingGallery = galleryImageUris.isNotEmpty()
+                                val usingAiScenes = !usingGallery && aiScenes.isNotEmpty()
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = if (previewBitmaps.size > 1) {
-                                            "Diaporama fluide avec zoom Ken Burns et fondu entre ${previewBitmaps.size} photos"
-                                        } else {
-                                            "Zoom fluide Ken Burns appliqué à votre photo"
+                                        text = when {
+                                            usingAiScenes -> "${previewBitmaps.size} scènes IA sur mesure actives (30 fps + ${transitionStyle.labelFr})"
+                                            usingGallery && previewBitmaps.size > 1 -> "Diaporama de vos ${previewBitmaps.size} photos (Ken Burns + ${transitionStyle.labelFr})"
+                                            usingGallery -> "Zoom fluide Ken Burns appliqué à votre photo"
+                                            else -> "Pack « ${photoPack.labelFr} » actif · ${previewBitmaps.size} vraies photos animées"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.secondary
@@ -892,35 +1388,37 @@ fun VideoStudioScreen(
                                                         .padding(4.dp)
                                                 ) {
                                                     Text(
-                                                        text = "${idx + 1}",
+                                                        text = if (usingAiScenes) "IA ${idx + 1}" else "${idx + 1}",
                                                         color = Color.White,
                                                         fontSize = 10.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                                     )
                                                 }
-                                                IconButton(
-                                                    onClick = {
-                                                        backgroundImageUris = backgroundImageUris.filterIndexed { i, _ -> i != idx }
-                                                        onResetGenerated()
-                                                    },
-                                                    enabled = !isRendering,
-                                                    modifier = Modifier
-                                                        .align(Alignment.BottomEnd)
-                                                        .size(48.dp)
-                                                        .testTag("video_remove_photo_$idx")
-                                                ) {
-                                                    Surface(
-                                                        shape = CircleShape,
-                                                        color = Color.Black.copy(alpha = 0.65f),
-                                                        modifier = Modifier.size(22.dp)
+                                                if (usingGallery) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            galleryImageUris = galleryImageUris.filterIndexed { i, _ -> i != idx }
+                                                            onResetGenerated()
+                                                        },
+                                                        enabled = !isRendering,
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomEnd)
+                                                            .size(48.dp)
+                                                            .testTag("video_remove_photo_$idx")
                                                     ) {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.Close,
-                                                            contentDescription = "Retirer la photo ${idx + 1}",
-                                                            tint = Color.White,
-                                                            modifier = Modifier.padding(3.dp)
-                                                        )
+                                                        Surface(
+                                                            shape = CircleShape,
+                                                            color = Color.Black.copy(alpha = 0.65f),
+                                                            modifier = Modifier.size(22.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Close,
+                                                                contentDescription = "Retirer la photo ${idx + 1}",
+                                                                tint = Color.White,
+                                                                modifier = Modifier.padding(3.dp)
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -932,57 +1430,39 @@ fun VideoStudioScreen(
                     }
                 }
 
-                // 4. Text Overlays Card
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                // 4. Optional Text Fields Card (only shown when text overlays are turned on)
+                AnimatedVisibility(visible = showHookOverlay || showArabic || showSecondary || showHandle) {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "3. Titre accrocheur & Sous-titres",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        OutlinedTextField(
-                            value = hookHeadline,
-                            onValueChange = {
-                                hookHeadline = it
-                                onResetGenerated()
-                            },
-                            enabled = !isRendering,
-                            singleLine = true,
-                            label = { Text("Bandeau d’accroche (ex. : برومو 58 ولاية)") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("video_hook_input")
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "Sous-titres daridja / texte",
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "3. Personnaliser les textes affichés",
+                                style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Switch(
-                                checked = showArabic,
-                                onCheckedChange = {
-                                    showArabic = it
-                                    onResetGenerated()
-                                },
-                                enabled = !isRendering
-                            )
-                        }
-                        AnimatedVisibility(visible = showArabic) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AnimatedVisibility(visible = showHookOverlay) {
+                                OutlinedTextField(
+                                    value = hookHeadline,
+                                    onValueChange = {
+                                        hookHeadline = it
+                                        onResetGenerated()
+                                    },
+                                    enabled = !isRendering,
+                                    singleLine = true,
+                                    label = { Text("Bandeau d’accroche (ex. : برومو 58 ولاية)") },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("video_hook_input")
+                                )
+                            }
+                            AnimatedVisibility(visible = showArabic) {
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                                     OutlinedTextField(
                                         value = subtitleText,
@@ -999,127 +1479,240 @@ fun VideoStudioScreen(
                                             .testTag("video_subtitle_input")
                                     )
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Karaoké mot par mot animé",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "Met chaque mot parlé en surbrillance comme sur TikTok",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Switch(
-                                        checked = karaokeSubtitles,
-                                        onCheckedChange = {
-                                            karaokeSubtitles = it
-                                            onResetGenerated()
-                                        },
-                                        enabled = !isRendering,
-                                        modifier = Modifier.testTag("video_karaoke_switch")
-                                    )
-                                }
+                            }
+                            AnimatedVisibility(visible = showSecondary) {
+                                OutlinedTextField(
+                                    value = secondaryText,
+                                    onValueChange = {
+                                        secondaryText = it
+                                        onResetGenerated()
+                                    },
+                                    enabled = !isRendering,
+                                    maxLines = 2,
+                                    label = { Text("Ligne secondaire Arabizi (optionnel)") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            AnimatedVisibility(visible = showHandle) {
+                                OutlinedTextField(
+                                    value = handleText,
+                                    onValueChange = {
+                                        handleText = it
+                                        onResetGenerated()
+                                    },
+                                    enabled = !isRendering,
+                                    singleLine = true,
+                                    label = { Text("Signature réseau (@votrecompte)") },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("video_handle_input")
+                                )
                             }
                         }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Sous-titre Arabizi / traduction",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Switch(
-                                checked = showSecondary,
-                                onCheckedChange = {
-                                    showSecondary = it
-                                    onResetGenerated()
-                                },
-                                enabled = !isRendering
-                            )
-                        }
-                        AnimatedVisibility(visible = showSecondary) {
-                            OutlinedTextField(
-                                value = secondaryText,
-                                onValueChange = {
-                                    secondaryText = it
-                                    onResetGenerated()
-                                },
-                                enabled = !isRendering,
-                                maxLines = 2,
-                                label = { Text("Ligne secondaire (optionnel)") },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = handleText,
-                            onValueChange = {
-                                handleText = it
-                                onResetGenerated()
-                            },
-                            enabled = !isRendering,
-                            singleLine = true,
-                            label = { Text("Signature réseau (@votrecompte)") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("video_handle_input")
-                        )
                     }
                 }
 
-                // 4b. Sound Design (Hook SFX + Ambient Music Bed with auto-ducking)
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("video_sound_design_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.MusicNote,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Column {
-                                    Text(
-                                        text = "4. Design sonore (SFX & ambiance)",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "100 % local et sans droits · ducking auto sous la voix",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                // 4.0 Collapsible Viral Trends & AI Auto-Adapter
+                ViralTrendAdapterCard(
+                    defaultNiche = defaultViralNiche,
+                    defaultPlatform = defaultViralPlatform,
+                    enableViralPacingReset = enableViralPacingReset,
+                    discoveredTrends = discoveredViralTrends,
+                    isDiscoveringTrends = isDiscoveringTrends,
+                    trendError = trendError,
+                    activeAdaptation = activeViralAdaptation,
+                    isAdaptingToViral = isAdaptingToViral,
+                    viralAdaptError = viralAdaptError,
+                    expanded = expandViralAdapter,
+                    enabled = !isRendering,
+                    onToggleExpanded = { expandViralAdapter = !expandViralAdapter },
+                    onToggleViralPacingReset = {
+                        enableViralPacingReset = it
+                        onResetGenerated()
+                    },
+                    onApplyBlueprint = { bp ->
+                        aspectRatio = bp.recommendedAspectRatio
+                        transitionStyle = bp.recommendedTransition
+                        colorGrade = bp.recommendedGrade
+                        enableFilmGrain = bp.recommendedFilmGrain
+                        filmGrainIntensity = bp.recommendedGrainIntensity
+                        vignetteIntensity = bp.recommendedVignette
+                        enableHookZoomPunch = bp.recommendedHookZoom
+                        enableViralPacingReset = bp.recommendedViralPacing
+                        hookSfx = bp.recommendedSfx
+                        ambientBed = bp.recommendedAmbient
+                        ambientVolume = bp.recommendedAmbientVolume
+                        if (galleryImageUris.isEmpty() && aiScenes.isEmpty()) {
+                            photoPack = bp.recommendedPhotoPack
+                        }
+                        hookHeadline = bp.exampleHookAr
+                        hookTriggerLabel = bp.badgeLabel
+                        onResetGenerated()
+                        onCopiedNotice("Style viral « ${bp.titleFr} » appliqué !")
+                    },
+                    onDiscoverTrends = onDiscoverTrends,
+                    onAdaptToBlueprint = { bp -> onAdaptToViralBlueprint(selectedClip, bp) },
+                    onApplyAdaptation = { adaptation ->
+                        hookHeadline = adaptation.adaptedHookAr
+                        hookTriggerLabel = adaptation.triggerLabel
+                        colorGrade = adaptation.recommendedColorGrade
+                        transitionStyle = adaptation.recommendedTransition
+                        hookSfx = adaptation.recommendedSfx
+                        ambientBed = adaptation.recommendedAmbient
+                        enableViralPacingReset = adaptation.recommendViralPacing
+                        enableHookZoomPunch = true
+                        onResetGenerated()
+                        onCopiedNotice("Adaptation virale appliquée au Reel !")
+                    },
+                    onDismissAdaptation = onClearViralAdaptation,
+                    onAutoTrimSilences = {
+                        onTrimAndSaveClip(selectedClip, 0f, 1f, true)
+                    }
+                )
+
+                // 4.0b Collapsible Pre-Export Viral Score Audit (/100) with 1-tap fixes
+                ViralScoreAuditCard(
+                    report = viralScoreReport,
+                    expanded = expandViralScore,
+                    enabled = !isRendering,
+                    onToggleExpanded = { expandViralScore = !expandViralScore },
+                    onApplyFix = { fix ->
+                        when (fix) {
+                            ViralFixType.ENABLE_HOOK_ZOOM -> {
+                                enableHookZoomPunch = true
+                                onResetGenerated()
+                                onCopiedNotice("Zoom hook 0–3 s activé !")
+                            }
+                            ViralFixType.ENABLE_HOOK_SFX -> {
+                                hookSfx = HookSfxType.WHOOSH
+                                onResetGenerated()
+                                onCopiedNotice("Effet Whoosh d’ouverture activé !")
+                            }
+                            ViralFixType.ENABLE_VIRAL_PACING -> {
+                                enableViralPacingReset = true
+                                onResetGenerated()
+                                onCopiedNotice("Micro-zoom viral 2,6 s activé !")
+                            }
+                            ViralFixType.SET_DYNAMIC_TRANSITION -> {
+                                transitionStyle = SlideTransitionStyle.ZOOM_PUSH
+                                onResetGenerated()
+                                onCopiedNotice("Transition Zoom Pro activée !")
+                            }
+                            ViralFixType.ENABLE_AMBIENT_MUSIC -> {
+                                ambientBed = AmbientBedStyle.ORIENTAL_PULSE
+                                ambientVolume = 0.14f
+                                onResetGenerated()
+                                onCopiedNotice("Ambiance Rythme DZ activée !")
+                            }
+                            ViralFixType.SET_CINEMA_GRADE -> {
+                                colorGrade = CinemaColorGrade.GOLDEN_ALGIERS
+                                onResetGenerated()
+                                onCopiedNotice("Étalonnage Golden Alger activé !")
+                            }
+                            ViralFixType.SET_VERTICAL_9_16 -> {
+                                aspectRatio = ReelAspectRatio.VERTICAL_9_16
+                                onResetGenerated()
+                                onCopiedNotice("Format 9:16 plein écran activé !")
+                            }
+                            ViralFixType.TRIM_SILENCES_HINT -> {
+                                onTrimAndSaveClip(selectedClip, 0f, 1f, true)
                             }
                         }
+                    }
+                )
+
+                // 4.0c Collapsible PNG Cover Thumbnail (9:16) & 5-Slide Carousel Exporter
+                CoverAndCarouselCard(
+                    defaultHeadline = hookHeadline.ifBlank { selectedClip.title },
+                    defaultBadge = hookTriggerLabel.ifBlank { "صوت ديزاد" },
+                    isGeneratingCover = isGeneratingCover,
+                    coverFile = generatedCoverFile,
+                    isGeneratingCarousel = isGeneratingCarousel,
+                    carouselFiles = generatedCarouselFiles,
+                    expanded = expandCoverCarousel,
+                    enabled = !isRendering,
+                    onToggleExpanded = { expandCoverCarousel = !expandCoverCarousel },
+                    onGenerateCover = { headline, badge ->
+                        onGenerateCover(selectedClip, options, headline, badge)
+                    },
+                    onSaveCover = onSaveCover,
+                    onShareCover = { file -> onShareCover(file, selectedClip.title) },
+                    onGenerateCarousel = { use4x5, headline, badge ->
+                        onGenerateCarousel(selectedClip, options, use4x5, headline, badge)
+                    },
+                    onSaveCarousel = onSaveCarousel,
+                    onShareCarousel = { files -> onShareCarousel(files, selectedClip.title) }
+                )
+
+                // 4a. Collapsible Cinema Color Grading & Subtle Film Grain
+                CinemaGradeAndGrainCard(
+                    colorGrade = colorGrade,
+                    enableFilmGrain = enableFilmGrain,
+                    filmGrainIntensity = filmGrainIntensity,
+                    vignetteIntensity = vignetteIntensity,
+                    expanded = expandCinemaGrade,
+                    enabled = !isRendering,
+                    onToggleExpanded = { expandCinemaGrade = !expandCinemaGrade },
+                    onSelectGrade = {
+                        colorGrade = it
+                        onResetGenerated()
+                    },
+                    onToggleFilmGrain = {
+                        enableFilmGrain = it
+                        onResetGenerated()
+                    },
+                    onGrainIntensityChange = {
+                        filmGrainIntensity = it
+                        onResetGenerated()
+                    },
+                    onVignetteIntensityChange = {
+                        vignetteIntensity = it
+                        onResetGenerated()
+                    }
+                )
+
+                // 4b. Collapsible Audio Trim & Silence Removal
+                AudioTrimEditorCard(
+                    clip = selectedClip,
+                    startFraction = trimStartFraction,
+                    endFraction = trimEndFraction,
+                    removeSilences = trimRemoveSilences,
+                    isProcessing = isTrimmingAudio,
+                    expanded = expandAudioTrim,
+                    enabled = !isRendering,
+                    onToggleExpanded = { expandAudioTrim = !expandAudioTrim },
+                    onRangeChange = { s, e ->
+                        trimStartFraction = s
+                        trimEndFraction = e
+                    },
+                    onToggleRemoveSilences = { trimRemoveSilences = it },
+                    onApplyTrim = {
+                        onTrimAndSaveClip(selectedClip, trimStartFraction, trimEndFraction, trimRemoveSilences)
+                        trimStartFraction = 0f
+                        trimEndFraction = 1f
+                        trimRemoveSilences = false
+                    },
+                    onResetTrim = {
+                        trimStartFraction = 0f
+                        trimEndFraction = 1f
+                        trimRemoveSilences = false
+                    }
+                )
+
+                // 4c. Collapsible Sound Design (Hook SFX + Ambient Music Bed with auto-ducking)
+                CollapsibleSectionCard(
+                    title = "Design sonore (SFX & ambiance)",
+                    subtitle = "100 % local et sans droits · ducking auto sous la voix",
+                    expanded = expandSoundDesign,
+                    onToggleExpanded = { expandSoundDesign = !expandSoundDesign },
+                    leadingIcon = Icons.Outlined.MusicNote,
+                    badgeText = when {
+                        customMusicUri != null -> "Musique perso"
+                        ambientBed != AmbientBedStyle.NONE -> ambientBed.labelFr
+                        else -> hookSfx.labelFr
+                    },
+                    testTag = "video_sound_design_card"
+                ) {
 
                         FilledTonalButton(
                             onClick = { onTogglePreviewMix(selectedClip, options) },
@@ -1176,6 +1769,138 @@ fun VideoStudioScreen(
                             }
                         }
 
+                        // 2025/2026 Viral Audio Trends Strip (copyright-free matching beats + official search hints)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Ambiances inspirées des hits viraux (sans droits)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Beats originaux SawtDZ intégrés (0 strike). Pour les chansons sous licence, utilisez le mot-clé dans TikTok/IG avant publication.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TrendingAudioCatalog.picks.forEach { pick ->
+                                    val isSelected = customMusicUri == null && ambientBed == pick.matchingBed
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerLow
+                                        },
+                                        border = BorderStroke(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant
+                                            }
+                                        ),
+                                        modifier = Modifier
+                                            .width(204.dp)
+                                            .clickable(enabled = !isRendering) {
+                                                customMusicUri = null
+                                                customMusicTitle = ""
+                                                ambientBed = pick.matchingBed
+                                                ambientVolume = pick.recommendedVolume
+                                                onResetGenerated()
+                                                onCopiedNotice("Beat viral « ${pick.matchingBed.labelFr} » activé !")
+                                            }
+                                            .testTag("video_trending_audio_${pick.id}")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                                ) {
+                                                    Text(
+                                                        text = pick.bpmLabel,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                                if (isSelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.CheckCircle,
+                                                        contentDescription = "Beat actif",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = pick.titleFr,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = pick.vibeFr,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "« ${pick.platformSearchQuery} »",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                IconButton(
+                                                    onClick = {
+                                                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                                            as? android.content.ClipboardManager
+                                                        clipboard?.setPrimaryClip(
+                                                            android.content.ClipData.newPlainText(
+                                                                "Son viral",
+                                                                pick.platformSearchQuery
+                                                            )
+                                                        )
+                                                        onCopiedNotice("Mot-clé copié : ${pick.platformSearchQuery}")
+                                                    },
+                                                    modifier = Modifier.testTag("copy_trending_query_${pick.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.ContentCopy,
+                                                        contentDescription = "Copier ${pick.platformSearchQuery}",
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "Musique d’ambiance légère",
@@ -1188,9 +1913,11 @@ fun VideoStudioScreen(
                             ) {
                                 AmbientBedStyle.entries.forEach { bed ->
                                     FilterChip(
-                                        selected = ambientBed == bed,
+                                        selected = customMusicUri == null && ambientBed == bed,
                                         enabled = !isRendering,
                                         onClick = {
+                                            customMusicUri = null
+                                            customMusicTitle = ""
                                             ambientBed = bed
                                             onResetGenerated()
                                         },
@@ -1201,19 +1928,84 @@ fun VideoStudioScreen(
                             }
                         }
 
-                        AnimatedVisibility(visible = ambientBed != AmbientBedStyle.NONE) {
+                        // Custom local audio import (zero permissions, SAF OpenDocument)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Votre musique (MP3, M4A, WAV)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (customMusicUri != null) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = customMusicTitle.ifBlank { "Musique importée" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                customMusicUri = null
+                                                customMusicTitle = ""
+                                                onResetGenerated()
+                                            },
+                                            modifier = Modifier.testTag("video_clear_custom_music_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Close,
+                                                contentDescription = "Retirer la musique importée"
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
+                                enabled = !isRendering,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("video_import_music_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MusicNote,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (customMusicUri != null) "Changer de musique audio"
+                                    else "Importer ma musique du téléphone"
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = ambientBed != AmbientBedStyle.NONE || customMusicUri != null) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "Volume de l’ambiance",
+                                        text = if (customMusicUri != null) "Volume de votre musique (ducking auto)" else "Volume de l’ambiance",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = "${(ambientVolume * 100 / 0.30f).toInt().coerceIn(0, 100)} %",
+                                        text = "${(ambientVolume * 100 / 0.35f).toInt().coerceIn(0, 100)} %",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -1225,14 +2017,13 @@ fun VideoStudioScreen(
                                         onResetGenerated()
                                     },
                                     enabled = !isRendering,
-                                    valueRange = 0.05f..0.30f,
+                                    valueRange = 0.05f..0.35f,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("video_ambient_volume_slider")
                                 )
                             }
                         }
-                    }
                 }
 
                 // Error Banner
@@ -1386,6 +2177,17 @@ fun VideoStudioScreen(
                                     Text("Dossier", maxLines = 1)
                                 }
                             }
+                            FilledTonalButton(
+                                onClick = { onDuplicateAsVariant(selectedClip, options) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("video_studio_ab_variant_button")
+                            ) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Dupliquer en variante A/B (hook & transition alt.)", maxLines = 1)
+                            }
                         }
                     }
                 } else {
@@ -1399,7 +2201,7 @@ fun VideoStudioScreen(
                     ) {
                         Icon(Icons.Rounded.MovieCreation, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Générer la vidéo MP4 (${aspectRatio.labelFr})")
+                        Text("Générer MP4 30 fps (${aspectRatio.labelFr})")
                     }
                 }
 
@@ -1431,6 +2233,21 @@ fun VideoStudioScreen(
                         Text("Générer légende, titre & hashtags DZ (IA)")
                     }
                 }
+
+                // Pre-Publication Checklist & Local Peak-Time Reminder Notification
+                PublishChecklistCard(
+                    checklistState = publishChecklist,
+                    clipTitle = selectedClip.title,
+                    expanded = expandChecklist,
+                    onToggleExpanded = { expandChecklist = !expandChecklist },
+                    onToggleItem = onToggleChecklistItem,
+                    onResetChecklist = onResetChecklist,
+                    onScheduleReminder = onScheduleReminder,
+                    onCancelReminder = onCancelReminder,
+                    onNotificationDenied = {
+                        onCopiedNotice("Activez les notifications pour recevoir vos rappels de publication.")
+                    }
+                )
             }
 
             // Saved Videos History Section
@@ -1488,13 +2305,33 @@ fun VideoStudioScreen(
                                     }
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = video.fileName.removeSuffix(".mp4"),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = video.fileName.removeSuffix(".mp4"),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (video.variantTag.isNotBlank()) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.tertiaryContainer
+                                            ) {
+                                                Text(
+                                                    text = "VAR ${video.variantTag}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
                                         text = "${WavAudioUtils.formatFileSize(video.fileSizeBytes)} · $dateLabel",
                                         style = MaterialTheme.typography.labelSmall,
@@ -1593,6 +2430,37 @@ fun VideoStudioScreen(
             onSaveToGallery = {
                 onSaveVideoToGallery(file, selectedClip, ratio)
             }
+        )
+    }
+}
+
+@Composable
+private fun OverlayToggleRow(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean,
+    testTag: String,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            modifier = Modifier.testTag(testTag)
         )
     }
 }
@@ -1808,6 +2676,18 @@ private fun VideoStudioPreviewCard(
         }
     }
 
+    val infiniteTransition = rememberInfiniteTransition(label = "preview_ken_burns")
+    val idleSlideProgress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "idle_slide_progress"
+    )
+    val effectiveVisualProgress = if (isPlaying) progress else idleSlideProgress
+
     Box(
         modifier = modifier
             .aspectRatio(ratio)
@@ -1822,23 +2702,52 @@ private fun VideoStudioPreviewCard(
             .testTag("video_studio_preview_card")
     ) {
         if (backgroundBitmaps.isNotEmpty()) {
-            val slideState = remember(backgroundBitmaps.size, progress) {
-                SlideshowMath.slideStateAt(backgroundBitmaps.size, progress)
+            val slideState = remember(backgroundBitmaps.size, effectiveVisualProgress) {
+                SlideshowMath.slideStateAt(backgroundBitmaps.size, effectiveVisualProgress)
+            }
+            val effectivePosMs = if (isPlaying) positionMs else (effectiveVisualProgress * durationMs).toLong()
+            val hookPunch = remember(
+                effectivePosMs,
+                options.hookDurationMs,
+                options.enableHookZoomPunch,
+                options.enableViralPacingReset
+            ) {
+                SlideshowMath.hookPunchScale(
+                    positionMs = effectivePosMs,
+                    hookDurationMs = options.hookDurationMs,
+                    enabled = options.enableHookZoomPunch
+                ) * SlideshowMath.viralPulseScale(
+                    positionMs = effectivePosMs,
+                    hookDurationMs = options.hookDurationMs,
+                    enabled = options.enableViralPacingReset
+                )
+            }
+            val trans = remember(slideState.currentIndex, slideState.blendAlpha, options.transitionStyle) {
+                SlideshowMath.transitionState(
+                    slideIndex = slideState.currentIndex,
+                    blendAlpha = slideState.blendAlpha,
+                    style = options.transitionStyle
+                )
             }
             val currentTransform = remember(slideState.currentIndex, slideState.slideProgress) {
                 SlideshowMath.kenBurnsTransform(slideState.currentIndex, slideState.slideProgress)
             }
+            val gradeColorFilter = remember(options.colorGrade) {
+                options.colorGrade.colorMatrixValues()?.let { ColorFilter.colorMatrix(ColorMatrix(it)) }
+            }
             val currentBmp = backgroundBitmaps[slideState.currentIndex.coerceIn(0, backgroundBitmaps.lastIndex)]
             Image(
                 bitmap = currentBmp,
-                contentDescription = "Aperçu diaporama",
+                contentDescription = "Aperçu diaporama animé",
                 contentScale = ContentScale.Crop,
+                colorFilter = gradeColorFilter,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = currentTransform.scale
-                        scaleY = currentTransform.scale
-                        translationX = currentTransform.panXFraction * size.width
+                        alpha = trans.outgoingAlpha
+                        scaleX = currentTransform.scale * trans.outgoingExtraScale * hookPunch
+                        scaleY = currentTransform.scale * trans.outgoingExtraScale * hookPunch
+                        translationX = (currentTransform.panXFraction + trans.outgoingOffsetX) * size.width
                         translationY = currentTransform.panYFraction * size.height
                     }
             )
@@ -1851,22 +2760,76 @@ private fun VideoStudioPreviewCard(
                     bitmap = nextBmp,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    colorFilter = gradeColorFilter,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            alpha = slideState.blendAlpha
-                            scaleX = nextTransform.scale
-                            scaleY = nextTransform.scale
-                            translationX = nextTransform.panXFraction * size.width
+                            alpha = trans.incomingAlpha
+                            scaleX = nextTransform.scale * trans.incomingExtraScale * hookPunch
+                            scaleY = nextTransform.scale * trans.incomingExtraScale * hookPunch
+                            translationX = (nextTransform.panXFraction + trans.incomingOffsetX) * size.width
                             translationY = nextTransform.panYFraction * size.height
                         }
                 )
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.54f))
-            )
+            // Live subtle radial cinema vignette matching the MP4 renderer
+            if (options.vignetteIntensity > 0.02f) {
+                val edgeAlpha = (options.vignetteIntensity.coerceIn(0f, 0.55f) * 0.72f)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            0.0f to Color.Transparent,
+                            0.48f to Color.Transparent,
+                            1.0f to Color.Black.copy(alpha = edgeAlpha),
+                            center = center,
+                            radius = size.maxDimension * 0.72f
+                        )
+                    )
+                }
+            }
+            // Live subtle film grain dots overlay matching the MP4 renderer aesthetic
+            if (options.enableFilmGrain && options.filmGrainIntensity > 0.01f) {
+                val grainSeed = (effectiveVisualProgress * 24f).toInt()
+                val grainAlpha = (options.filmGrainIntensity.coerceIn(0f, 0.45f) * 0.38f)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val rng = java.util.Random(4099L + (grainSeed % 4) * 7919L)
+                    repeat(180) {
+                        val gx = rng.nextFloat() * size.width
+                        val gy = rng.nextFloat() * size.height
+                        val dotColor = if (rng.nextBoolean()) {
+                            Color.White.copy(alpha = grainAlpha)
+                        } else {
+                            Color.Black.copy(alpha = grainAlpha * 0.85f)
+                        }
+                        drawCircle(
+                            color = dotColor,
+                            radius = 1.2f,
+                            center = Offset(gx, gy)
+                        )
+                    }
+                }
+            }
+            if (options.hasAnyOverlay) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.42f))
+                )
+            } else {
+                // Light cinematic vignette keeping real animated photos vibrant & unobstructed
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 0.21f),
+                                0.22f to Color.Transparent,
+                                0.78f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.28f)
+                            )
+                        )
+                )
+            }
         }
 
         Column(
@@ -1876,33 +2839,35 @@ private fun VideoStudioPreviewCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top branding + meta + optional hook banner
+            // Optional top branding + meta + hook banner
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = theme.cardOverlayColor,
-                    border = BorderStroke(1.dp, theme.secondaryAccentColor.copy(alpha = 0.5f))
-                ) {
+                if (options.showBranding) {
+                    Surface(
+                        shape = CircleShape,
+                        color = theme.cardOverlayColor,
+                        border = BorderStroke(1.dp, theme.secondaryAccentColor.copy(alpha = 0.5f))
+                    ) {
+                        Text(
+                            text = "صوت ديزاد · SawtDZ",
+                            fontFamily = CairoArabicFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.5.sp,
+                            color = theme.secondaryAccentColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                        )
+                    }
                     Text(
-                        text = "صوت ديزاد · SawtDZ",
-                        fontFamily = CairoArabicFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 9.5.sp,
-                        color = theme.secondaryAccentColor,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                        text = "${clip.title} • ${voice.displayName} (${dialect.labelFr})",
+                        fontSize = 7.5.sp,
+                        color = theme.mutedTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text(
-                    text = "${clip.title} • ${voice.displayName} (${dialect.labelFr})",
-                    fontSize = 7.5.sp,
-                    color = theme.mutedTextColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (options.hookHeadline.isNotBlank()) {
+                if (options.showHookOverlay && options.hookHeadline.isNotBlank()) {
                     val inBurst = positionMs <= options.hookDurationMs
                     if (inBurst) {
                         val burstFrac = (1f - (positionMs.toFloat() / options.hookDurationMs.toFloat())).coerceIn(0.05f, 1f)
@@ -1958,7 +2923,7 @@ private fun VideoStudioPreviewCard(
                                 }
                             }
                         }
-                    } else {
+                    } else if (options.showHookAlwaysSmall) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = theme.secondaryAccentColor.copy(alpha = 0.88f)
@@ -1983,20 +2948,20 @@ private fun VideoStudioPreviewCard(
             // Middle content ordered by CaptionPosition
             when (options.captionPosition) {
                 CaptionPosition.TOP -> {
-                    captionBlock()
+                    if (options.showArabicSubtitle || options.showSecondarySubtitle) captionBlock()
                     waveformBlock()
                 }
                 CaptionPosition.CENTER -> {
                     waveformBlock()
-                    captionBlock()
+                    if (options.showArabicSubtitle || options.showSecondarySubtitle) captionBlock()
                 }
                 CaptionPosition.BOTTOM -> {
                     waveformBlock()
-                    captionBlock()
+                    if (options.showArabicSubtitle || options.showSecondarySubtitle) captionBlock()
                 }
             }
 
-            // Bottom Follow CTA (last 2.2s) + progress + optional handle
+            // Optional Bottom Follow CTA (last 2.2s) + progress + handle
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2019,16 +2984,18 @@ private fun VideoStudioPreviewCard(
                         }
                     }
                 }
-                LinearProgressIndicator(
-                    progress = { progress.coerceIn(0.03f, 1f) },
-                    color = theme.accentColor,
-                    trackColor = Color.White.copy(alpha = 0.28f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(CircleShape)
-                )
-                if (options.handleText.isNotBlank()) {
+                if (options.showProgressBar) {
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0.03f, 1f) },
+                        color = theme.accentColor,
+                        trackColor = Color.White.copy(alpha = 0.28f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(CircleShape)
+                    )
+                }
+                if (options.showHandle && options.handleText.isNotBlank()) {
                     val h = options.handleText.trim()
                     Text(
                         text = if (h.startsWith("@")) h else "@$h",

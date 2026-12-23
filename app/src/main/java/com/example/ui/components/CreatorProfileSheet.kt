@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -38,9 +39,13 @@ import androidx.compose.ui.unit.dp
 import com.example.data.audio.AmbientBedStyle
 import com.example.data.audio.HookSfxType
 import com.example.data.local.CreatorProfile
+import com.example.data.model.CinemaColorGrade
 import com.example.data.model.DarijaCatalog
+import com.example.data.model.ReelAspectRatio
 import com.example.data.model.ReelDuration
+import com.example.data.model.ReelPhotoPack
 import com.example.data.model.ReelVisualTheme
+import com.example.data.model.SlideTransitionStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +62,12 @@ fun CreatorProfileSheet(
     var hookSfxId by remember(profile) { mutableStateOf(profile.defaultHookSfxId) }
     var ambientBedId by remember(profile) { mutableStateOf(profile.defaultAmbientBedId) }
     var durationSec by remember(profile) { mutableStateOf(profile.defaultDurationSeconds) }
+    var cleanMode by remember(profile) { mutableStateOf(profile.defaultCleanMode) }
+    var photoPackId by remember(profile) { mutableStateOf(profile.defaultPhotoPackId) }
+    var aspectRatioId by remember(profile) { mutableStateOf(profile.defaultAspectRatioId) }
+    var transitionStyleId by remember(profile) { mutableStateOf(profile.defaultTransitionStyleId) }
+    var colorGradeId by remember(profile) { mutableStateOf(profile.defaultColorGradeId) }
+    var filmGrainEnabled by remember(profile) { mutableStateOf(profile.defaultFilmGrainEnabled) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -154,6 +165,86 @@ fun CreatorProfileSheet(
                 onSelect = { durationSec = it.seconds }
             )
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Mode vidéo pure par défaut",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Sans écrit ni wave à l’ouverture d’une vidéo",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = cleanMode,
+                    onCheckedChange = { cleanMode = it },
+                    modifier = Modifier.testTag("profile_clean_mode_switch")
+                )
+            }
+
+            ProfileChipRow(
+                label = "Format vidéo par défaut",
+                items = ReelAspectRatio.entries,
+                selectedPredicate = { it.id == aspectRatioId },
+                itemLabel = { it.labelFr },
+                onSelect = { aspectRatioId = it.id }
+            )
+
+            ProfileChipRow(
+                label = "Pack photo animé par défaut",
+                items = ReelPhotoPack.entries,
+                selectedPredicate = { it.id == photoPackId },
+                itemLabel = { it.labelFr },
+                onSelect = { photoPackId = it.id }
+            )
+
+            ProfileChipRow(
+                label = "Transition cinéma par défaut",
+                items = SlideTransitionStyle.entries,
+                selectedPredicate = { it.id == transitionStyleId },
+                itemLabel = { it.labelFr },
+                onSelect = { transitionStyleId = it.id }
+            )
+
+            ProfileChipRow(
+                label = "Étalonnage couleur par défaut",
+                items = CinemaColorGrade.entries,
+                selectedPredicate = { it.id == colorGradeId },
+                itemLabel = { it.labelFr },
+                onSelect = { colorGradeId = it.id }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Grain cinéma subtil par défaut",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Ajoute une texture argentique légère aux photos",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = filmGrainEnabled,
+                    onCheckedChange = { filmGrainEnabled = it },
+                    modifier = Modifier.testTag("profile_film_grain_switch")
+                )
+            }
+
             Spacer(Modifier.height(4.dp))
             Button(
                 onClick = {
@@ -165,7 +256,13 @@ fun CreatorProfileSheet(
                             defaultCtaText = ctaText.trim().ifBlank { "تابعني للمزيد ✨" },
                             defaultHookSfxId = hookSfxId,
                             defaultAmbientBedId = ambientBedId,
-                            defaultDurationSeconds = durationSec
+                            defaultDurationSeconds = durationSec,
+                            defaultCleanMode = cleanMode,
+                            defaultPhotoPackId = photoPackId,
+                            defaultAspectRatioId = aspectRatioId,
+                            defaultTransitionStyleId = transitionStyleId,
+                            defaultColorGradeId = colorGradeId,
+                            defaultFilmGrainEnabled = filmGrainEnabled
                         )
                     )
                 },

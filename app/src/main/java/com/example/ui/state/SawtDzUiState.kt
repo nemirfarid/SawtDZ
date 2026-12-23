@@ -1,5 +1,8 @@
 package com.example.ui.state
 
+import com.example.data.ai.GeneratedSceneAsset
+import com.example.data.local.CreatorProfile
+import com.example.data.local.PublishChecklistState
 import com.example.data.model.AudioClipEntity
 import com.example.data.model.ClipCategory
 import com.example.data.model.DarijaCatalog
@@ -14,11 +17,12 @@ import com.example.data.model.HookPlatform
 import com.example.data.model.ReelAspectRatio
 import com.example.data.model.ReelDuration
 import com.example.data.model.ReelFullScriptKit
-import com.example.data.local.CreatorProfile
 import com.example.data.model.SavedHookEntity
 import com.example.data.model.SavedVideoItem
 import com.example.data.model.SmartViralHook
+import com.example.data.model.DiscoveredViralTrend
 import com.example.data.model.SpeechTone
+import com.example.data.model.ViralAdaptationResult
 import com.example.data.model.ViralHook
 import com.example.data.model.VocalEffect
 import com.example.data.model.VoiceEngineMode
@@ -67,6 +71,11 @@ data class SawtDzUiState(
     val generatedVideoFile: File? = null,
     val savedVideos: List<SavedVideoItem> = emptyList(),
     val videoError: String? = null,
+    val isGeneratingScenes: Boolean = false,
+    val sceneGenerationStatus: String = "",
+    val sceneGenerationProgress: Float = 0f,
+    val sceneGenerationError: String? = null,
+    val generatedSceneUrisByClipId: Map<Long, List<GeneratedSceneAsset>> = emptyMap(),
     val aiHooksByClipId: Map<Long, List<ViralHook>> = emptyMap(),
     val isGeneratingHooks: Boolean = false,
     val hookTopic: String = "",
@@ -93,6 +102,18 @@ data class SawtDzUiState(
     val isGeneratingWeeklyPlan: Boolean = false,
     val weeklyPlanError: String? = null,
     val isPreparingMixPreview: Boolean = false,
+    val isTrimmingAudio: Boolean = false,
+    val publishChecklist: PublishChecklistState = PublishChecklistState(),
+    val isDiscoveringTrends: Boolean = false,
+    val discoveredViralTrends: List<DiscoveredViralTrend> = emptyList(),
+    val trendError: String? = null,
+    val isAdaptingToViral: Boolean = false,
+    val activeViralAdaptation: ViralAdaptationResult? = null,
+    val viralAdaptError: String? = null,
+    val isGeneratingCover: Boolean = false,
+    val generatedCoverFile: File? = null,
+    val isGeneratingCarousel: Boolean = false,
+    val generatedCarouselFiles: List<File> = emptyList(),
     val savedHooks: List<SavedHookEntity> = emptyList(),
     val pendingVideoHookOverride: ViralHook? = null,
     val lastRecordedClip: AudioClipEntity? = null,

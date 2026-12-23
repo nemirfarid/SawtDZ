@@ -3,8 +3,11 @@ package com.example.data.audio
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
@@ -28,6 +31,8 @@ import com.example.data.model.CaptionPosition
 import com.example.data.model.DarijaCatalog
 import com.example.data.model.DialectRegion
 import com.example.data.model.KenBurnsTransform
+import com.example.data.model.ReelPhotoPack
+import com.example.data.model.ReelPhotoPackCatalog
 import com.example.data.model.ReelSubtitleEngine
 import com.example.data.model.ReelVideoOptions
 import com.example.data.model.SlideshowMath
@@ -49,8 +54,8 @@ object ReelVideoRenderer {
     private const val TAG = "ReelVideoRenderer"
     private const val VIDEO_MIME = MediaFormat.MIMETYPE_VIDEO_AVC
     private const val AUDIO_MIME = MediaFormat.MIMETYPE_AUDIO_AAC
-    private const val FPS = 15
-    private const val VIDEO_BITRATE = 2_200_000
+    private const val FPS = 30
+    private const val VIDEO_BITRATE = 3_800_000
     private const val AUDIO_BITRATE_MONO = 64_000
     private const val AUDIO_BITRATE_STEREO = 128_000
     private const val TIMEOUT_US = 10_000L
@@ -143,7 +148,7 @@ object ReelVideoRenderer {
         val totalFrames = max(FPS, ((durationMs * FPS) / 1000L).toInt())
 
         onProgress(0.03f)
-        val audioTrack = encodeWavToAacSamples(wavFile, options)
+        val audioTrack = encodeWavToAacSamples(context, wavFile, options)
         currentCoroutineContext().ensureActive()
         onProgress(0.12f)
 
@@ -189,13 +194,20 @@ object ReelVideoRenderer {
             emptyList()
         }
 
+        val overscanW = (width * 1.22f).toInt().coerceAtLeast(width)
+        val overscanH = (height * 1.22f).toInt().coerceAtLeast(height)
         val photoUris = options.resolvedBackgroundUris()
-        val slideBitmaps = if (photoUris.isNotEmpty()) {
-            val overscanW = (width * 1.15f).toInt().coerceAtLeast(width)
-            val overscanH = (height * 1.15f).toInt().coerceAtLeast(height)
-            photoUris.mapNotNull { uri -> loadCenterCropPhoto(context, uri, overscanW, overscanH) }
-        } else {
-            emptyList()
+        val slideBitmaps = when {
+            photoUris.isNotEmpty() -> photoUris.mapNotNull { uri -> loadCenterCropPhoto(context, uri, overscanW, overscanH) }
+            options.backgroundDrawableResIds.isNotEmpty() -> options.backgroundDrawableResIds.mapNotNull { resId ->
+                loadCenterCropDrawable(context, resId, overscanW, overscanH)
+            }
+            else -> {
+                val pack = ReelPhotoPack.fromId(options.photoPackId)
+                ReelPhotoPackCatalog.resolveFor(pack, clip).mapNotNull { resId ->
+                    loadCenterCropDrawable(context, resId, overscanW, overscanH)
+                }
+            }
         }
         val bgBitmap = createBackgroundBitmap(
             context = context,
@@ -210,7 +222,28 @@ object ReelVideoRenderer {
         val frameBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val frameCanvas = Canvas(frameBitmap)
         val argbPixels = IntArray(width * height)
-        val slidePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val gradeMatrixValues = options.colorGrade.colorMatrixValues()
+        val slidePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            if (gradeMatrixValues != null) {
+                colorFilter = ColorMatrixColorFilter(ColorMatrix(gradeMatrixValues))
+            }
+        }
+        val grainBitmaps = if (options.enableFilmGrain && options.filmGrainIntensity > 0.01f) {
+            createFilmGrainTiles(count = 4, tileSize = 192)
+        } else {
+            emptyList()
+        }
+        val grainPaints = grainBitmaps.map { tile ->
+            Paint().apply {
+                shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+                alpha = (options.filmGrainIntensity.coerceIn(0f, 0.5f) * 145f).toInt().coerceIn(4, 72)
+            }
+        }
+        val vignetteBitmap = if (options.vignetteIntensity > 0.02f) {
+            createVignetteBitmap(width, height, options.vignetteIntensity.coerceIn(0f, 0.6f))
+        } else {
+            null
+        }
 
         var videoCodec: MediaCodec? = null
         var muxer: MediaMuxer? = null
@@ -349,6 +382,9 @@ object ReelVideoRenderer {
                     bgBitmap = bgBitmap,
                     slideBitmaps = slideBitmaps,
                     slidePaint = slidePaint,
+                    frameIndex = frameIdx,
+                    grainPaint = if (grainPaints.isNotEmpty()) grainPaints[frameIdx % grainPaints.size] else null,
+                    vignetteBitmap = vignetteBitmap,
                     width = width,
                     height = height,
                     progress = progress,
@@ -437,6 +473,8 @@ object ReelVideoRenderer {
             }
             runCatching { muxer?.release() }
             slideBitmaps.forEach { runCatching { it.recycle() } }
+            grainBitmaps.forEach { runCatching { it.recycle() } }
+            runCatching { vignetteBitmap?.recycle() }
             bgBitmap.recycle()
             frameBitmap.recycle()
         }
@@ -476,10 +514,24 @@ object ReelVideoRenderer {
         return fallback
     }
 
-    private fun encodeWavToAacSamples(wavFile: File, options: ReelVideoOptions): EncodedAudioTrack {
+    private fun encodeWavToAacSamples(
+        context: Context,
+        wavFile: File,
+        options: ReelVideoOptions
+    ): EncodedAudioTrack {
         val wavBytes = wavFile.readBytes()
         val parsed = M4aAudioEncoder.extractWavPcm(wavBytes)
             ?: throw IllegalStateException("Audio WAV invalide.")
+        val customMusicPcm = options.customMusicUri?.takeIf { it.isNotBlank() }?.let { uriStr ->
+            runCatching {
+                LocalAudioDecoder.decodeUriToPcm(
+                    context = context,
+                    uri = Uri.parse(uriStr),
+                    targetSampleRate = parsed.sampleRate,
+                    targetChannels = parsed.channels
+                )
+            }.getOrNull()
+        }
         val pcm = SoundDesignMixer.mixIntoPcm(
             voicePcm = parsed.pcmBytes,
             sampleRate = parsed.sampleRate,
@@ -487,7 +539,8 @@ object ReelVideoRenderer {
             hookSfx = options.hookSfx,
             ambientBed = options.ambientBed,
             ambientVolume = options.ambientVolume,
-            includeCtaChime = options.showFollowCta
+            includeCtaChime = options.showFollowCta,
+            customMusicPcm = customMusicPcm
         )
         val sampleRate = parsed.sampleRate
         val channels = parsed.channels
@@ -592,7 +645,7 @@ object ReelVideoRenderer {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         if (!transparentBaseForSlideshow) {
-            // Base multi-stop Algerian palette gradient
+            // Base multi-stop Algerian palette gradient (only when user explicitly picked Dégradé)
             paint.shader = LinearGradient(
                 0f, 0f, width.toFloat() * 0.4f, height.toFloat(),
                 intArrayOf(theme.bgTopArgb, theme.bgMidArgb, theme.bgBottomArgb),
@@ -601,85 +654,134 @@ object ReelVideoRenderer {
             )
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
             paint.shader = null
-        } else {
-            // Atmospheric scrim drawn over dynamic Ken Burns slideshow photos
-            paint.color = Color.argb(138, 8, 12, 16)
+        } else if (options.hasAnyOverlay) {
+            // Balanced readability scrim only when text or wave overlays are turned on
+            paint.color = Color.argb(108, 8, 12, 16)
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        } else {
+            // Subtle cinematic top/bottom vignette so real animated photos stay crisp & vibrant
+            paint.shader = LinearGradient(
+                0f, 0f, 0f, height.toFloat(),
+                intArrayOf(
+                    Color.argb(54, 0, 0, 0),
+                    Color.argb(0, 0, 0, 0),
+                    Color.argb(0, 0, 0, 0),
+                    Color.argb(72, 0, 0, 0)
+                ),
+                floatArrayOf(0f, 0.22f, 0.78f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+            paint.shader = null
         }
 
-        // Warm ambient radial glow behind waveform
-        val glowCenterY = if (height > width) height * 0.34f else height * 0.31f
-        paint.shader = RadialGradient(
-            width * 0.5f, glowCenterY, width * 0.62f,
-            intArrayOf(
-                Color.argb(72, Color.red(theme.accentArgb), Color.green(theme.accentArgb), Color.blue(theme.accentArgb)),
-                Color.argb(0, Color.red(theme.accentArgb), Color.green(theme.accentArgb), Color.blue(theme.accentArgb))
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(width * 0.5f, glowCenterY, width * 0.62f, paint)
-        paint.shader = null
+        // Warm ambient radial glow only if waveform or branding is enabled
+        if (options.showWaveform || options.showBranding) {
+            val glowCenterY = if (height > width) height * 0.34f else height * 0.31f
+            paint.shader = RadialGradient(
+                width * 0.5f, glowCenterY, width * 0.62f,
+                intArrayOf(
+                    Color.argb(62, Color.red(theme.accentArgb), Color.green(theme.accentArgb), Color.blue(theme.accentArgb)),
+                    Color.argb(0, Color.red(theme.accentArgb), Color.green(theme.accentArgb), Color.blue(theme.accentArgb))
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(width * 0.5f, glowCenterY, width * 0.62f, paint)
+            paint.shader = null
+        }
 
-        // Subtle framing border inset
-        val inset = 28f
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.color = Color.argb(46, 255, 255, 255)
-        canvas.drawRoundRect(
-            RectF(inset, inset, width - inset, height - inset),
-            36f,
-            36f,
-            paint
-        )
-        paint.style = Paint.Style.FILL
+        // Subtle framing border only when overlays/branding are enabled (keeps clean photos edge-to-edge)
+        if (options.showBranding || !transparentBaseForSlideshow) {
+            val inset = 28f
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f
+            paint.color = Color.argb(46, 255, 255, 255)
+            canvas.drawRoundRect(
+                RectF(inset, inset, width - inset, height - inset),
+                36f,
+                36f,
+                paint
+            )
+            paint.style = Paint.Style.FILL
+        }
 
-        // Top SawtDZ pill badge
-        val topY = if (height > width) 88f else 52f
-        val brandText = "صوت ديزاد  ·  SawtDZ"
-        paint.typeface = Typeface.create(arabicTypeface, Typeface.BOLD)
-        paint.textSize = if (height > width) 28f else 24f
-        paint.textAlign = Paint.Align.CENTER
-        val pillWidth = paint.measureText(brandText) + 56f
-        val pillHeight = 56f
-        val pillRect = RectF(
-            (width - pillWidth) / 2f,
-            topY,
-            (width + pillWidth) / 2f,
-            topY + pillHeight
-        )
-        paint.color = theme.cardOverlayArgb
-        canvas.drawRoundRect(pillRect, 28f, 28f, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.color = Color.argb(120, Color.red(theme.secondaryAccentArgb), Color.green(theme.secondaryAccentArgb), Color.blue(theme.secondaryAccentArgb))
-        canvas.drawRoundRect(pillRect, 28f, 28f, paint)
-        paint.style = Paint.Style.FILL
-        paint.color = theme.secondaryAccentArgb
-        val brandBaseline = pillRect.centerY() - (paint.descent() + paint.ascent()) / 2f
-        canvas.drawText(brandText, width / 2f, brandBaseline, paint)
+        // Optional Top SawtDZ pill badge + voice/dialect meta
+        if (options.showBranding) {
+            val topY = if (height > width) 88f else 52f
+            val brandText = "صوت ديزاد  ·  SawtDZ"
+            paint.typeface = Typeface.create(arabicTypeface, Typeface.BOLD)
+            paint.textSize = if (height > width) 28f else 24f
+            paint.textAlign = Paint.Align.CENTER
+            val pillWidth = paint.measureText(brandText) + 56f
+            val pillHeight = 56f
+            val pillRect = RectF(
+                (width - pillWidth) / 2f,
+                topY,
+                (width + pillWidth) / 2f,
+                topY + pillHeight
+            )
+            paint.color = theme.cardOverlayArgb
+            canvas.drawRoundRect(pillRect, 28f, 28f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f
+            paint.color = Color.argb(120, Color.red(theme.secondaryAccentArgb), Color.green(theme.secondaryAccentArgb), Color.blue(theme.secondaryAccentArgb))
+            canvas.drawRoundRect(pillRect, 28f, 28f, paint)
+            paint.style = Paint.Style.FILL
+            paint.color = theme.secondaryAccentArgb
+            val brandBaseline = pillRect.centerY() - (paint.descent() + paint.ascent()) / 2f
+            canvas.drawText(brandText, width / 2f, brandBaseline, paint)
 
-        // Voice + dialect metadata line
-        val voice = DarijaCatalog.voiceById(clip.voiceId)
-        val dialect = DialectRegion.fromId(clip.dialectId)
-        paint.typeface = latinTypeface
-        paint.textSize = if (height > width) 24f else 20f
-        paint.color = theme.mutedTextArgb
-        val metaLine = "${clip.title.take(32)}  •  ${voice.displayName} (${dialect.labelFr})"
-        canvas.drawText(metaLine, width / 2f, pillRect.bottom + 42f, paint)
+            val voice = DarijaCatalog.voiceById(clip.voiceId)
+            val dialect = DialectRegion.fromId(clip.dialectId)
+            paint.typeface = latinTypeface
+            paint.textSize = if (height > width) 24f else 20f
+            paint.color = theme.mutedTextArgb
+            val metaLine = "${clip.title.take(32)}  •  ${voice.displayName} (${dialect.labelFr})"
+            canvas.drawText(metaLine, width / 2f, pillRect.bottom + 42f, paint)
+        }
 
         // Optional social handle watermark at bottom safe zone
         val handle = options.handleText.trim()
-        if (handle.isNotEmpty()) {
+        if (options.showHandle && handle.isNotEmpty()) {
             val formatted = if (handle.startsWith("@")) handle else "@$handle"
             paint.typeface = Typeface.create(latinTypeface, Typeface.BOLD)
+            paint.textAlign = Paint.Align.CENTER
             paint.textSize = if (height > width) 28f else 22f
-            paint.color = Color.argb(220, 255, 255, 255)
+            paint.color = Color.argb(230, 255, 255, 255)
             val handleY = if (height > width) height - 118f else height - 56f
             canvas.drawText(formatted, width / 2f, handleY, paint)
         }
 
         return bitmap
+    }
+
+    private fun centerCropScale(raw: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
+        val scale = max(
+            targetWidth.toFloat() / raw.width.toFloat(),
+            targetHeight.toFloat() / raw.height.toFloat()
+        )
+        val scaledW = (raw.width * scale).toInt().coerceAtLeast(targetWidth)
+        val scaledH = (raw.height * scale).toInt().coerceAtLeast(targetHeight)
+        val scaled = Bitmap.createScaledBitmap(raw, scaledW, scaledH, true)
+        if (scaled != raw) raw.recycle()
+        val cropX = ((scaledW - targetWidth) / 2).coerceAtLeast(0)
+        val cropY = ((scaledH - targetHeight) / 2).coerceAtLeast(0)
+        val cropped = Bitmap.createBitmap(scaled, cropX, cropY, targetWidth, targetHeight)
+        if (cropped != scaled) scaled.recycle()
+        return cropped
+    }
+
+    private fun loadCenterCropDrawable(
+        context: Context,
+        resId: Int,
+        targetWidth: Int,
+        targetHeight: Int
+    ): Bitmap? {
+        return runCatching {
+            val raw = BitmapFactory.decodeResource(context.resources, resId) ?: return null
+            centerCropScale(raw, targetWidth, targetHeight)
+        }.getOrNull()
     }
 
     private fun loadCenterCropPhoto(
@@ -693,20 +795,7 @@ object ReelVideoRenderer {
             val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream)
             } ?: return null
-
-            val scale = max(
-                targetWidth.toFloat() / raw.width.toFloat(),
-                targetHeight.toFloat() / raw.height.toFloat()
-            )
-            val scaledW = (raw.width * scale).toInt().coerceAtLeast(targetWidth)
-            val scaledH = (raw.height * scale).toInt().coerceAtLeast(targetHeight)
-            val scaled = Bitmap.createScaledBitmap(raw, scaledW, scaledH, true)
-            if (scaled != raw) raw.recycle()
-            val cropX = ((scaledW - targetWidth) / 2).coerceAtLeast(0)
-            val cropY = ((scaledH - targetHeight) / 2).coerceAtLeast(0)
-            val cropped = Bitmap.createBitmap(scaled, cropX, cropY, targetWidth, targetHeight)
-            if (cropped != scaled) scaled.recycle()
-            cropped
+            centerCropScale(raw, targetWidth, targetHeight)
         }.getOrNull()
     }
 
@@ -717,13 +806,16 @@ object ReelVideoRenderer {
         height: Int,
         transform: KenBurnsTransform,
         paint: Paint,
-        alpha: Int
+        alpha: Int,
+        extraScale: Float = 1f,
+        offsetXFraction: Float = 0f
     ) {
-        val drawW = width * transform.scale
-        val drawH = height * transform.scale
+        val totalScale = transform.scale * extraScale
+        val drawW = width * totalScale
+        val drawH = height * totalScale
         val maxPanX = (drawW - width) / 2f
         val maxPanY = (drawH - height) / 2f
-        val offsetX = (transform.panXFraction * width).coerceIn(-maxPanX, maxPanX)
+        val offsetX = (transform.panXFraction * width).coerceIn(-maxPanX, maxPanX) + offsetXFraction * width
         val offsetY = (transform.panYFraction * height).coerceIn(-maxPanY, maxPanY)
         val left = (width - drawW) / 2f + offsetX
         val top = (height - drawH) / 2f + offsetY
@@ -737,6 +829,9 @@ object ReelVideoRenderer {
         bgBitmap: Bitmap,
         slideBitmaps: List<Bitmap>,
         slidePaint: Paint,
+        frameIndex: Int,
+        grainPaint: Paint?,
+        vignetteBitmap: Bitmap?,
         width: Int,
         height: Int,
         progress: Float,
@@ -765,6 +860,20 @@ object ReelVideoRenderer {
         if (slideBitmaps.isNotEmpty()) {
             canvas.drawColor(theme.bgTopArgb)
             val state = SlideshowMath.slideStateAt(slideBitmaps.size, progress)
+            val hookPunch = SlideshowMath.hookPunchScale(
+                positionMs = positionMs,
+                hookDurationMs = options.hookDurationMs,
+                enabled = options.enableHookZoomPunch
+            ) * SlideshowMath.viralPulseScale(
+                positionMs = positionMs,
+                hookDurationMs = options.hookDurationMs,
+                enabled = options.enableViralPacingReset
+            )
+            val trans = SlideshowMath.transitionState(
+                slideIndex = state.currentIndex,
+                blendAlpha = state.blendAlpha,
+                style = options.transitionStyle
+            )
             val curTransform = SlideshowMath.kenBurnsTransform(state.currentIndex, state.slideProgress)
             drawKenBurnsBitmap(
                 canvas = canvas,
@@ -773,7 +882,9 @@ object ReelVideoRenderer {
                 height = height,
                 transform = curTransform,
                 paint = slidePaint,
-                alpha = 255
+                alpha = (trans.outgoingAlpha * 255f).toInt(),
+                extraScale = trans.outgoingExtraScale * hookPunch,
+                offsetXFraction = trans.outgoingOffsetX
             )
             if (state.blendAlpha > 0.01f && state.nextIndex != state.currentIndex) {
                 val nextTransform = SlideshowMath.kenBurnsTransform(state.nextIndex, 0f)
@@ -784,9 +895,24 @@ object ReelVideoRenderer {
                     height = height,
                     transform = nextTransform,
                     paint = slidePaint,
-                    alpha = (state.blendAlpha * 255f).toInt()
+                    alpha = (trans.incomingAlpha * 255f).toInt(),
+                    extraScale = trans.incomingExtraScale * hookPunch,
+                    offsetXFraction = trans.incomingOffsetX
                 )
             }
+        }
+        // Subtle cinema radial vignette before overlays so text stays crisp
+        if (vignetteBitmap != null) {
+            canvas.drawBitmap(vignetteBitmap, 0f, 0f, null)
+        }
+        // Cached film grain tile shifted each frame for organic cinema texture at low CPU cost
+        if (grainPaint != null) {
+            canvas.save()
+            val shiftX = ((frameIndex * 37) % 192).toFloat()
+            val shiftY = ((frameIndex * 53) % 192).toFloat()
+            canvas.translate(-shiftX, -shiftY)
+            canvas.drawRect(shiftX, shiftY, shiftX + width, shiftY + height, grainPaint)
+            canvas.restore()
         }
         canvas.drawBitmap(bgBitmap, 0f, 0f, null)
 
@@ -923,7 +1049,7 @@ object ReelVideoRenderer {
 
         // Dynamic 3-Second Viral Hook Overlay (Big Stop-Scroll Burst in 0..3s -> Compact Pill after 3s)
         val hookText = options.hookHeadline.trim()
-        if (hookText.isNotEmpty()) {
+        if (options.showHookOverlay && hookText.isNotEmpty()) {
             val hookTop = if (isVertical) 210f else 156f
             val inBurst = positionMs <= options.hookDurationMs
             if (inBurst) {
@@ -1044,29 +1170,31 @@ object ReelVideoRenderer {
             canvas.restore()
         }
 
-        // Bottom Progress Bar + Time Label (inside social safe area)
-        val barTrackY = if (isVertical) height - 188f else height - 104f
-        val trackMargin = 72f
-        val trackWidth = width - trackMargin * 2f
-        val trackHeight = 10f
+        // Optional Bottom Progress Bar + Time Label (inside social safe area)
+        if (options.showProgressBar) {
+            val barTrackY = if (isVertical) height - 188f else height - 104f
+            val trackMargin = 72f
+            val trackWidth = width - trackMargin * 2f
+            val trackHeight = 10f
 
-        progressPaint.color = Color.argb(68, 255, 255, 255)
-        canvas.drawRoundRect(
-            RectF(trackMargin, barTrackY, trackMargin + trackWidth, barTrackY + trackHeight),
-            trackHeight / 2f,
-            trackHeight / 2f,
-            progressPaint
-        )
-        progressPaint.color = theme.accentArgb
-        canvas.drawRoundRect(
-            RectF(trackMargin, barTrackY, trackMargin + trackWidth * progress.coerceIn(0.02f, 1f), barTrackY + trackHeight),
-            trackHeight / 2f,
-            trackHeight / 2f,
-            progressPaint
-        )
+            progressPaint.color = Color.argb(68, 255, 255, 255)
+            canvas.drawRoundRect(
+                RectF(trackMargin, barTrackY, trackMargin + trackWidth, barTrackY + trackHeight),
+                trackHeight / 2f,
+                trackHeight / 2f,
+                progressPaint
+            )
+            progressPaint.color = theme.accentArgb
+            canvas.drawRoundRect(
+                RectF(trackMargin, barTrackY, trackMargin + trackWidth * progress.coerceIn(0.02f, 1f), barTrackY + trackHeight),
+                trackHeight / 2f,
+                trackHeight / 2f,
+                progressPaint
+            )
 
-        val timeText = "${WavAudioUtils.formatDuration(positionMs)}  /  ${WavAudioUtils.formatDuration(durationMs)}"
-        canvas.drawText(timeText, width / 2f, barTrackY + 42f, timerPaint)
+            val timeText = "${WavAudioUtils.formatDuration(positionMs)}  /  ${WavAudioUtils.formatDuration(durationMs)}"
+            canvas.drawText(timeText, width / 2f, barTrackY + 42f, timerPaint)
+        }
     }
 
     private data class KaraokeWord(val text: String, val globalIndex: Int, val width: Float)
@@ -1152,5 +1280,48 @@ object ReelVideoRenderer {
 
         textPaint.color = origColor
         textPaint.textAlign = origAlign
+    }
+
+    private fun createFilmGrainTiles(count: Int, tileSize: Int): List<Bitmap> {
+        return List(count) { seedIndex ->
+            val tile = Bitmap.createBitmap(tileSize, tileSize, Bitmap.Config.ARGB_8888)
+            val pixels = IntArray(tileSize * tileSize)
+            val rng = java.util.Random(4099L + seedIndex * 7919L)
+            for (i in pixels.indices) {
+                val n = rng.nextInt(256)
+                val alpha = when {
+                    n > 205 -> 165
+                    n < 45 -> 125
+                    else -> 28
+                }
+                val luma = if (n > 128) 240 else 18
+                pixels[i] = (alpha shl 24) or (luma shl 16) or (luma shl 8) or luma
+            }
+            tile.setPixels(pixels, 0, tileSize, 0, 0, tileSize, tileSize)
+            tile
+        }
+    }
+
+    private fun createVignetteBitmap(width: Int, height: Int, intensity: Float): Bitmap {
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val radius = max(width, height) * 0.72f
+        val edgeAlpha = (intensity.coerceIn(0f, 0.6f) * 210f).toInt().coerceIn(0, 150)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                width * 0.5f,
+                height * 0.5f,
+                radius,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.TRANSPARENT,
+                    Color.argb(edgeAlpha, 0, 0, 0)
+                ),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        return bmp
     }
 }

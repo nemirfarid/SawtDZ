@@ -7,14 +7,19 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.DarijaAiService
 import com.example.data.ai.HookAssistantAiService
+import com.example.data.ai.SceneImageAiService
+import com.example.data.ai.ViralTrendAiService
 import com.example.data.audio.AudioClipPlayer
 import com.example.data.audio.AudioExporter
+import com.example.data.audio.AudioTrimmerProcessor
 import com.example.data.audio.ExportResult
+import com.example.data.audio.LocalAudioDecoder
 import com.example.data.audio.LocalTtsEngine
 import com.example.data.audio.LocalVoiceRecorder
 import com.example.data.audio.M4aAudioEncoder
 import com.example.data.audio.PlaybackState
 import com.example.data.audio.RecordingState
+import com.example.data.audio.ReelCoverExporter
 import com.example.data.audio.ReelVideoRenderer
 import com.example.data.audio.SoundDesignMixer
 import com.example.data.audio.VideoExporter
@@ -23,7 +28,12 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.AudioClipRepository
 import com.example.data.local.CreatorProfile
 import com.example.data.local.CreatorProfileStore
+import com.example.data.local.PublishChecklistStore
+import com.example.data.local.PublishReminderPreset
+import com.example.data.local.PublishReminderScheduler
+import com.example.data.local.PublishReminderTimeCalculator
 import com.example.data.local.SavedWeeklyPlanState
+import com.example.data.local.ScheduledPublishReminder
 import com.example.data.local.WeeklyPlanStore
 import com.example.data.local.WeeklyStreakCalculator
 import com.example.data.model.AudioClipEntity
@@ -42,14 +52,19 @@ import com.example.data.model.HookPlatform
 import com.example.data.model.ReelAspectRatio
 import com.example.data.model.ReelDuration
 import com.example.data.model.ReelFullScriptKit
+import com.example.data.model.ReelPhotoPack
+import com.example.data.model.ReelPhotoPackCatalog
 import com.example.data.model.ReelVideoOptions
 import com.example.data.model.ReelVisualTheme
 import com.example.data.model.SavedHookEntity
 import com.example.data.model.SavedVideoItem
+import com.example.data.model.SlideTransitionStyle
 import com.example.data.model.SmartViralHook
 import com.example.data.model.SpeechTone
 import com.example.data.model.StudioPreset
+import com.example.data.model.ViralFormatBlueprint
 import com.example.data.model.ViralHook
+import com.example.data.model.ViralHookLibrary
 import com.example.data.model.VocalEffect
 import com.example.data.model.VoiceEngineMode
 import com.example.data.model.VoiceGender
@@ -71,10 +86,13 @@ import java.io.File
 class SawtDzViewModel(application: Application) : AndroidViewModel(application) {
     private val aiService = DarijaAiService()
     private val hookAssistantService = HookAssistantAiService()
+    private val sceneImageService = SceneImageAiService()
+    private val viralTrendService = ViralTrendAiService()
     private val localTtsEngine = LocalTtsEngine(application.applicationContext)
     private val voiceRecorder = LocalVoiceRecorder()
     private val database = AppDatabase.getInstance(application.applicationContext)
     private val creatorProfileStore = CreatorProfileStore(application.applicationContext)
+    private val publishChecklistStore = PublishChecklistStore(application.applicationContext)
     private val weeklyPlanStore = WeeklyPlanStore(application.applicationContext)
     private val repository = AudioClipRepository(
         context = application.applicationContext,
@@ -84,10 +102,12 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
     private val player = AudioClipPlayer()
 
     private val initialProfile = creatorProfileStore.load()
+    private val initialChecklist = publishChecklistStore.load()
     private val initialWeeklyState = weeklyPlanStore.load()
     private val _uiState = MutableStateFlow(
         SawtDzUiState(
             creatorProfile = initialProfile,
+            publishChecklist = initialChecklist,
             selectedVoice = DarijaCatalog.voiceById(initialProfile.defaultVoiceId),
             selectedReelDuration = initialProfile.defaultDuration,
             weeklyPlan = initialWeeklyState.items,
@@ -804,7 +824,10 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val app = getApplication<Application>()
                 val videosDir = VideoExporter.getVideosDir(app)
-                val outFile = File(videosDir, VideoExporter.buildVideoFileName(clip, options.aspectRatio))
+                val outFile = File(
+                    videosDir,
+                    VideoExporter.buildVideoFileName(clip, options.aspectRatio, options.variantTag)
+                )
 
                 val rendered = ReelVideoRenderer.renderReelMp4(
                     context = app,
@@ -815,7 +838,7 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                         _uiState.update { it.copy(videoRenderProgress = progress) }
                     }
                 )
-                VideoExporter.pruneOldVideos(app, maxCount = 10)
+                VideoExporter.pruneOldVideos(app, maxCount = 14)
                 val updatedVideos = VideoExporter.listSavedVideos(app)
                 _uiState.update {
                     it.copy(
@@ -823,7 +846,11 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                         videoRenderProgress = 1f,
                         generatedVideoFile = rendered,
                         savedVideos = updatedVideos,
-                        toastMessage = "Vidéo Reel MP4 prête à publier !"
+                        toastMessage = if (!options.variantTag.isNullOrBlank()) {
+                            "Variante ${options.variantTag} prête (30 fps) !"
+                        } else {
+                            "Vidéo Reel MP4 prête (30 fps) !"
+                        }
                     )
                 }
             } catch (e: CancellationException) {
@@ -839,6 +866,113 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Generates a distinct A/B test variant of the current Reel (alternate hook + alternate cinema transition)
+     * without overwriting the original MP4 file.
+     */
+    fun duplicateReelAsVariant(clip: AudioClipEntity, baseOptions: ReelVideoOptions) {
+        if (_uiState.value.isRenderingVideo) return
+        val aiHooks = _uiState.value.aiHooksByClipId[clip.id].orEmpty()
+        val candidates = (aiHooks + ViralHookLibrary.suggestFor(clip)).distinctBy { it.headlineAr.trim() }
+        val altHook = candidates.firstOrNull {
+            it.headlineAr.trim() != baseOptions.hookHeadline.trim()
+        } ?: candidates.firstOrNull()
+        val nextTransition = when (baseOptions.transitionStyle) {
+            SlideTransitionStyle.SLIDE_LEFT -> SlideTransitionStyle.ZOOM_PUSH
+            SlideTransitionStyle.ZOOM_PUSH -> SlideTransitionStyle.SLIDE_LEFT
+            SlideTransitionStyle.CROSSFADE -> SlideTransitionStyle.SLIDE_LEFT
+        }
+        val nextTag = if (baseOptions.variantTag.equals("B", ignoreCase = true)) "A" else "B"
+        val variantOptions = baseOptions.copy(
+            hookHeadline = altHook?.headlineAr ?: baseOptions.hookHeadline,
+            hookTriggerLabel = altHook?.triggerLabel ?: baseOptions.hookTriggerLabel,
+            transitionStyle = nextTransition,
+            enableHookZoomPunch = true,
+            variantTag = nextTag
+        )
+        _uiState.update {
+            it.copy(
+                pendingVideoHookOverride = altHook,
+                toastMessage = "Création variante $nextTag (${nextTransition.labelFr} + hook alternatif)…"
+            )
+        }
+        generateReelVideo(clip, variantOptions)
+    }
+
+    /**
+     * Real Firebase AI Logic scene generation (3 photorealistic vertical images per clip).
+     * Never falls back to mock assets; real errors are surfaced directly to the UI.
+     */
+    fun generateAiScenesForClip(clip: AudioClipEntity, aspectRatio: ReelAspectRatio) {
+        if (_uiState.value.isGeneratingScenes) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isGeneratingScenes = true,
+                    sceneGenerationStatus = "Préparation des scènes IA…",
+                    sceneGenerationProgress = 0.04f,
+                    sceneGenerationError = null
+                )
+            }
+            try {
+                val scenes = sceneImageService.generateScenesForClip(
+                    context = getApplication(),
+                    clip = clip,
+                    aspectRatio = aspectRatio,
+                    sceneCount = 3,
+                    onStatus = { label, pct ->
+                        _uiState.update {
+                            it.copy(
+                                sceneGenerationStatus = label,
+                                sceneGenerationProgress = pct
+                            )
+                        }
+                    }
+                )
+                _uiState.update { current ->
+                    current.copy(
+                        isGeneratingScenes = false,
+                        sceneGenerationStatus = "",
+                        sceneGenerationProgress = 1f,
+                        sceneGenerationError = null,
+                        generatedSceneUrisByClipId = current.generatedSceneUrisByClipId + (clip.id to scenes),
+                        toastMessage = "${scenes.size} scènes IA générées pour ce Reel !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update {
+                    it.copy(
+                        isGeneratingScenes = false,
+                        sceneGenerationStatus = "",
+                        sceneGenerationProgress = 0f
+                    )
+                }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI scene generation failed", e)
+                val msg = sceneImageService.friendlyErrorMessage(e)
+                _uiState.update {
+                    it.copy(
+                        isGeneratingScenes = false,
+                        sceneGenerationStatus = "",
+                        sceneGenerationProgress = 0f,
+                        sceneGenerationError = msg,
+                        toastMessage = msg
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearAiScenesForClip(clipId: Long) {
+        _uiState.update { current ->
+            current.copy(
+                generatedSceneUrisByClipId = current.generatedSceneUrisByClipId - clipId,
+                sceneGenerationError = null
+            )
         }
     }
 
@@ -1149,6 +1283,16 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     val parsed = M4aAudioEncoder.extractWavPcm(wavFile.readBytes())
                         ?: throw IllegalStateException("Format audio invalide.")
+                    val customMusicPcm = options.customMusicUri?.takeIf { it.isNotBlank() }?.let { uriStr ->
+                        runCatching {
+                            LocalAudioDecoder.decodeUriToPcm(
+                                context = getApplication(),
+                                uri = Uri.parse(uriStr),
+                                targetSampleRate = parsed.sampleRate,
+                                targetChannels = parsed.channels
+                            )
+                        }.getOrNull()
+                    }
                     val mixedPcm = SoundDesignMixer.mixIntoPcm(
                         voicePcm = parsed.pcmBytes,
                         sampleRate = parsed.sampleRate,
@@ -1156,7 +1300,8 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                         hookSfx = options.hookSfx,
                         ambientBed = options.ambientBed,
                         ambientVolume = options.ambientVolume,
-                        includeCtaChime = options.showFollowCta
+                        includeCtaChime = options.showFollowCta,
+                        customMusicPcm = customMusicPcm
                     )
                     val mixedWav = WavAudioUtils.wrapPcmAsWav(
                         pcmBytes = mixedPcm,
@@ -1439,7 +1584,7 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     category = ClipCategory.REELS
                 )
 
-                // Step 3: Render 9:16 MP4 with 0–3s Hook Burst + Karaoke Word-by-Word Subtitles + Follow CTA
+                // Step 3: Render realistic 9:16 animated photo MP4 (clean by default — no text/wave)
                 _uiState.update {
                     it.copy(
                         reelSelectedClipId = savedClip.id,
@@ -1447,35 +1592,47 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                             isRunning = true,
                             stepIndex = 3,
                             totalSteps = 3,
-                            stepLabel = "3/3 · Rendu MP4 9:16 karaoké…",
+                            stepLabel = "3/3 · Rendu MP4 9:16 photos animées…",
                             progress = 0.56f
                         )
                     )
                 }
                 val app = getApplication<Application>()
+                val profile = snapshot.creatorProfile
                 val outFile = File(
                     VideoExporter.getVideosDir(app),
-                    VideoExporter.buildVideoFileName(savedClip, ReelAspectRatio.VERTICAL_9_16)
+                    VideoExporter.buildVideoFileName(savedClip, profile.defaultAspectRatio)
                 )
-                val profile = snapshot.creatorProfile
+                val defaultPack = profile.defaultPhotoPack
+                val showTexts = !profile.defaultCleanMode
                 val options = ReelVideoOptions(
-                    aspectRatio = ReelAspectRatio.VERTICAL_9_16,
+                    aspectRatio = profile.defaultAspectRatio,
                     theme = profile.defaultTheme,
                     hookHeadline = hook.visualHeadlineAr,
                     hookTriggerLabel = hook.triggerLabel,
                     hookDurationMs = 3_000L,
                     showHookAlwaysSmall = true,
-                    showFollowCta = true,
+                    showBranding = false,
+                    showHookOverlay = showTexts,
+                    showFollowCta = showTexts,
                     followCtaText = profile.defaultCtaText.ifBlank { kit.ctaLineAr.take(28).ifBlank { "تابعني للمزيد ✨" } },
                     subtitleText = kit.fullScriptAr,
                     secondaryText = kit.fullScriptArabizi,
-                    showArabicSubtitle = true,
-                    showSecondarySubtitle = kit.fullScriptArabizi.isNotBlank(),
+                    showArabicSubtitle = showTexts,
+                    showSecondarySubtitle = showTexts && kit.fullScriptArabizi.isNotBlank(),
                     karaokeSubtitles = true,
-                    showWaveform = true,
+                    showWaveform = false,
+                    showProgressBar = showTexts,
+                    showHandle = showTexts && profile.handleText.isNotBlank(),
                     hookSfx = profile.defaultHookSfx,
                     ambientBed = profile.defaultAmbientBed,
-                    handleText = profile.handleText
+                    handleText = profile.handleText,
+                    photoPackId = defaultPack.id,
+                    transitionStyle = profile.defaultTransitionStyle,
+                    enableHookZoomPunch = true,
+                    colorGrade = profile.defaultColorGrade,
+                    enableFilmGrain = profile.defaultFilmGrainEnabled,
+                    backgroundDrawableResIds = ReelPhotoPackCatalog.resolveFor(defaultPack, savedClip)
                 )
 
                 val rendered = ReelVideoRenderer.renderReelMp4(
@@ -1621,6 +1778,339 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
             } finally {
                 _uiState.update { it.copy(isExporting = false) }
             }
+        }
+    }
+
+    /**
+     * Non-destructively trims start/end and optionally removes long silences, saving a clean copy in Room
+     * and auto-selecting it for the Reel without overwriting the user's original recording.
+     */
+    fun trimAndSaveClip(
+        clip: AudioClipEntity,
+        startFraction: Float,
+        endFraction: Float,
+        removeSilences: Boolean
+    ) {
+        if (_uiState.value.isTrimmingAudio) return
+        player.stop()
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTrimmingAudio = true) }
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val file = File(clip.filePath)
+                    if (!file.exists()) return@withContext null
+                    AudioTrimmerProcessor.trimAndCleanWav(
+                        wavBytes = file.readBytes(),
+                        startFraction = startFraction,
+                        endFraction = endFraction,
+                        removeSilences = removeSilences
+                    )
+                }
+                if (result == null) {
+                    _uiState.update {
+                        it.copy(
+                            isTrimmingAudio = false,
+                            toastMessage = "Impossible de couper cet extrait audio."
+                        )
+                    }
+                    return@launch
+                }
+
+                val cleanTitle = if (clip.title.endsWith("(Propre)")) clip.title else "${clip.title.take(28).trim()} (Propre)"
+                val saved = repository.saveGeneratedClip(
+                    title = cleanTitle,
+                    sourceText = clip.sourceText,
+                    darijaArabic = clip.darijaArabic,
+                    darijaArabizi = clip.darijaArabizi,
+                    voiceId = clip.voiceId,
+                    dialect = DialectRegion.fromId(clip.dialectId),
+                    tone = SpeechTone.fromId(clip.toneId),
+                    parsedAudio = result.parsedAudio,
+                    sourceKind = ClipSourceKind.fromId(clip.sourceKind),
+                    category = ClipCategory.fromId(clip.category)
+                )
+
+                val summary = if (result.removedSilenceMs > 0L) {
+                    "Version propre créée (${WavAudioUtils.formatDuration(result.trimmedDurationMs)} · -${"%.1f".format(result.removedSilenceMs / 1000f)} s de silence)."
+                } else {
+                    "Version coupée créée (${WavAudioUtils.formatDuration(result.trimmedDurationMs)}) !"
+                }
+                _uiState.update {
+                    it.copy(
+                        isTrimmingAudio = false,
+                        reelSelectedClipId = saved.id,
+                        generatedVideoFile = null,
+                        toastMessage = summary
+                    )
+                }
+                player.togglePlay(saved.id, saved.filePath, saved.durationMs)
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isTrimmingAudio = false) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Audio trim failed", e)
+                _uiState.update {
+                    it.copy(
+                        isTrimmingAudio = false,
+                        toastMessage = "Erreur lors du montage audio : ${e.localizedMessage ?: "inconnue"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun togglePublishChecklistItem(itemId: String) {
+        _uiState.update { current ->
+            val nextSet = if (current.publishChecklist.checkedItemIds.contains(itemId)) {
+                current.publishChecklist.checkedItemIds - itemId
+            } else {
+                current.publishChecklist.checkedItemIds + itemId
+            }
+            publishChecklistStore.saveCheckedIds(nextSet)
+            current.copy(
+                publishChecklist = current.publishChecklist.copy(checkedItemIds = nextSet)
+            )
+        }
+    }
+
+    fun resetPublishChecklist() {
+        publishChecklistStore.saveCheckedIds(emptySet())
+        _uiState.update { current ->
+            current.copy(
+                publishChecklist = current.publishChecklist.copy(checkedItemIds = emptySet()),
+                toastMessage = "Checklist réinitialisée."
+            )
+        }
+    }
+
+    fun schedulePublishReminder(preset: PublishReminderPreset, clipTitle: String) {
+        val triggerAtMs = PublishReminderTimeCalculator.computeTriggerMillis(preset)
+        val ok = PublishReminderScheduler.schedule(
+            context = getApplication(),
+            triggerAtMs = triggerAtMs,
+            clipTitle = clipTitle
+        )
+        if (!ok) {
+            _uiState.update { it.copy(toastMessage = "Impossible de programmer le rappel sur cet appareil.") }
+            return
+        }
+        val reminder = ScheduledPublishReminder(
+            triggerAtMs = triggerAtMs,
+            clipTitle = clipTitle,
+            presetLabel = preset.labelFr
+        )
+        publishChecklistStore.saveReminder(reminder)
+        _uiState.update { current ->
+            current.copy(
+                publishChecklist = current.publishChecklist.copy(reminder = reminder),
+                toastMessage = "Rappel programmé (${preset.labelFr}) !"
+            )
+        }
+    }
+
+    fun cancelPublishReminder() {
+        PublishReminderScheduler.cancel(getApplication())
+        publishChecklistStore.saveReminder(null)
+        _uiState.update { current ->
+            current.copy(
+                publishChecklist = current.publishChecklist.copy(reminder = null),
+                toastMessage = "Rappel de publication annulé."
+            )
+        }
+    }
+
+    fun discoverViralTrends(
+        niche: String,
+        platform: HookPlatform = _uiState.value.hookPlatform
+    ) {
+        if (_uiState.value.isDiscoveringTrends) return
+        val effectiveNiche = niche.trim().ifBlank { _uiState.value.hookNiche }
+        val dialect = _uiState.value.selectedDialect
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDiscoveringTrends = true, trendError = null) }
+            try {
+                val trends = viralTrendService.discoverTrendsForNiche(
+                    niche = effectiveNiche,
+                    dialect = dialect,
+                    platform = platform
+                )
+                _uiState.update {
+                    it.copy(
+                        isDiscoveringTrends = false,
+                        discoveredViralTrends = trends,
+                        trendError = if (trends.isEmpty()) "Aucune tendance trouvée pour cette niche. Essayez un autre mot-clé." else null,
+                        toastMessage = if (trends.isNotEmpty()) "${trends.size} tendances virales trouvées !" else null
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isDiscoveringTrends = false) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Viral trend discovery failed", e)
+                val msg = viralTrendService.friendlyErrorMessage(e)
+                _uiState.update {
+                    it.copy(
+                        isDiscoveringTrends = false,
+                        trendError = msg,
+                        toastMessage = msg
+                    )
+                }
+            }
+        }
+    }
+
+    fun adaptClipToViralBlueprint(
+        clip: AudioClipEntity,
+        blueprint: ViralFormatBlueprint
+    ) {
+        if (_uiState.value.isAdaptingToViral) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAdaptingToViral = true, viralAdaptError = null) }
+            try {
+                val adaptation = viralTrendService.adaptClipToBlueprint(
+                    clip = clip,
+                    blueprint = blueprint
+                )
+                _uiState.update {
+                    it.copy(
+                        isAdaptingToViral = false,
+                        activeViralAdaptation = adaptation,
+                        viralAdaptError = null,
+                        toastMessage = "Reel adapté au style « ${blueprint.titleFr} » !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isAdaptingToViral = false) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Viral adaptation failed", e)
+                val msg = viralTrendService.friendlyErrorMessage(e)
+                _uiState.update {
+                    it.copy(
+                        isAdaptingToViral = false,
+                        viralAdaptError = msg,
+                        toastMessage = msg
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearViralAdaptation() {
+        _uiState.update { it.copy(activeViralAdaptation = null, viralAdaptError = null) }
+    }
+
+    fun generateReelCover(
+        clip: AudioClipEntity,
+        options: ReelVideoOptions,
+        headlineOverride: String,
+        badgeOverride: String
+    ) {
+        if (_uiState.value.isGeneratingCover) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingCover = true) }
+            try {
+                val file = ReelCoverExporter.renderThumbnailPng(
+                    context = getApplication(),
+                    clip = clip,
+                    options = options,
+                    headlineOverride = headlineOverride.ifBlank { null },
+                    badgeOverride = badgeOverride.ifBlank { null }
+                )
+                _uiState.update {
+                    it.copy(
+                        isGeneratingCover = false,
+                        generatedCoverFile = file,
+                        toastMessage = "Miniature PNG 9:16 créée !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isGeneratingCover = false) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Cover generation failed", e)
+                _uiState.update {
+                    it.copy(
+                        isGeneratingCover = false,
+                        toastMessage = "Erreur miniature : ${e.localizedMessage ?: "inconnue"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveCoverToGallery(file: File) {
+        viewModelScope.launch {
+            val res = ReelCoverExporter.saveImagesToGallery(getApplication(), listOf(file))
+            when (res) {
+                is ExportResult.Success -> _uiState.update { it.copy(toastMessage = res.message) }
+                is ExportResult.Error -> _uiState.update { it.copy(toastMessage = res.message) }
+            }
+        }
+    }
+
+    fun shareCoverImage(file: File, clipTitle: String) {
+        val res = ReelCoverExporter.shareImages(getApplication(), listOf(file), clipTitle)
+        if (res is ExportResult.Error) {
+            _uiState.update { it.copy(toastMessage = res.message) }
+        }
+    }
+
+    fun generateCarouselSlides(
+        clip: AudioClipEntity,
+        options: ReelVideoOptions,
+        usePortrait4x5: Boolean,
+        headlineOverride: String,
+        badgeOverride: String
+    ) {
+        if (_uiState.value.isGeneratingCarousel) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingCarousel = true) }
+            try {
+                val files = ReelCoverExporter.renderCarouselSlidesPng(
+                    context = getApplication(),
+                    clip = clip,
+                    options = options,
+                    usePortrait4x5 = usePortrait4x5,
+                    headlineOverride = headlineOverride.ifBlank { null },
+                    badgeOverride = badgeOverride.ifBlank { null }
+                )
+                _uiState.update {
+                    it.copy(
+                        isGeneratingCarousel = false,
+                        generatedCarouselFiles = files,
+                        toastMessage = "${files.size} slides PNG prêtes pour TikTok/IG !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isGeneratingCarousel = false) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Carousel generation failed", e)
+                _uiState.update {
+                    it.copy(
+                        isGeneratingCarousel = false,
+                        toastMessage = "Erreur carrousel : ${e.localizedMessage ?: "inconnue"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveCarouselToGallery(files: List<File>) {
+        viewModelScope.launch {
+            val res = ReelCoverExporter.saveImagesToGallery(getApplication(), files)
+            when (res) {
+                is ExportResult.Success -> _uiState.update { it.copy(toastMessage = res.message) }
+                is ExportResult.Error -> _uiState.update { it.copy(toastMessage = res.message) }
+            }
+        }
+    }
+
+    fun shareCarouselImages(files: List<File>, clipTitle: String) {
+        val res = ReelCoverExporter.shareImages(getApplication(), files, clipTitle)
+        if (res is ExportResult.Error) {
+            _uiState.update { it.copy(toastMessage = res.message) }
         }
     }
 
