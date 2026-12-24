@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.app.AppCheckRuntime
 import com.example.data.model.AudioClipEntity
 import com.example.data.model.DialectRegion
 import com.example.data.model.ExpressPipelineState
@@ -155,6 +156,8 @@ fun HookAssistantScreen(
     onToggleWeeklyDayCompleted: (Int) -> Unit = {},
     onOpenCreatorProfile: () -> Unit,
     onCopiedNotice: (String) -> Unit,
+    onSwitchToOffline: () -> Unit = {},
+    onOpenFirebaseDiagnostic: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -520,33 +523,62 @@ fun HookAssistantScreen(
                     exit = fadeOut()
                 ) {
                     val errorMsg = (phase as? HookAssistantPhase.Error)?.message.orEmpty()
+                    val isAppCheck403 = AppCheckRuntime.isAppCheck403Message(errorMsg)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.errorContainer
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = errorMsg,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer
                                 )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = errorMsg,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                                TextButton(onClick = onGenerateHooks) {
+                                    Text(
+                                        text = stringResource(R.string.action_retry),
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
                             }
-                            TextButton(onClick = onGenerateHooks) {
-                                Text(
-                                    text = stringResource(R.string.action_retry),
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
+                            if (isAppCheck403) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = onSwitchToOffline,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("hooks_error_switch_offline_button")
+                                    ) {
+                                        Text("Passer en Hors-ligne", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = onOpenFirebaseDiagnostic,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("hooks_error_diagnostic_button")
+                                    ) {
+                                        Text("Diagnostic", maxLines = 1)
+                                    }
+                                }
                             }
                         }
                     }

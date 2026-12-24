@@ -1,6 +1,7 @@
 package com.example.data.ai
 
 import android.util.Log
+import com.example.app.AppCheckRuntime
 import com.example.data.model.DialectRegion
 import com.example.data.model.HookAngle
 import com.example.data.model.HookAssistantResponse
@@ -272,7 +273,9 @@ class HookAssistantAiService {
         block: suspend (GenerativeModel) -> T
     ): T {
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+            return withTimeout(PRIMARY_TIMEOUT_MS) {
+                AppCheckRuntime.withAppCheckRetry(TAG) { block(primary) }
+            }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
@@ -497,7 +500,7 @@ class HookAssistantAiService {
             error is TimeoutCancellationException || error is RequestTimeoutException ->
                 "La réponse a pris trop de temps. Vérifiez votre connexion et réessayez."
             "app check" in lower || "403" in lower ->
-                "Erreur de vérification Firebase App Check (403). Relancez l’application."
+                AppCheckRuntime.APP_CHECK_403_USER_MESSAGE
             "quota" in lower || "429" in lower || "resource_exhausted" in lower ->
                 "Limite temporaire atteinte. Patientez quelques secondes avant de réessayer."
             "network" in lower || "unable to resolve host" in lower || "failed to connect" in lower ->

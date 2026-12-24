@@ -37,9 +37,12 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MovieCreation
@@ -83,6 +86,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.app.AppCheckRuntime
 import com.example.data.audio.PlaybackState
 import com.example.data.audio.WavAudioUtils
 import com.example.data.model.AudioClipEntity
@@ -136,6 +140,8 @@ fun StudioScreen(
     onCopiedNotice: (String) -> Unit,
     onOpenDialogueSheet: () -> Unit = {},
     onOpenSeriesSheet: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenFirebaseDiagnostic: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -156,7 +162,8 @@ fun StudioScreen(
             // Studio Hero Banner
             HeroStudioBanner(
                 isDarkTheme = isDarkTheme,
-                onToggleTheme = onToggleTheme
+                onToggleTheme = onToggleTheme,
+                onOpenSettings = onOpenSettings
             )
 
             // Quick Presets Row
@@ -646,27 +653,62 @@ fun StudioScreen(
                 exit = fadeOut() + shrinkVertically()
             ) {
                 val errorMsg = (uiState.phase as? StudioPhase.Error)?.message.orEmpty()
+                val isAppCheck403 = AppCheckRuntime.isAppCheck403Message(errorMsg)
                 Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("studio_error_banner")
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
                         modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ErrorOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Text(
-                            text = errorMsg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                text = errorMsg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (isAppCheck403) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { onSelectEngineMode(VoiceEngineMode.LOCAL_DEVICE) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("studio_error_switch_offline_button")
+                                ) {
+                                    Icon(Icons.Rounded.CloudOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Passer en Hors-ligne", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenFirebaseDiagnostic,
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("studio_error_diagnostic_button")
+                                ) {
+                                    Icon(Icons.Outlined.BugReport, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Diagnostic", maxLines = 1)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -813,7 +855,8 @@ fun StudioScreen(
 @Composable
 private fun HeroStudioBanner(
     isDarkTheme: Boolean,
-    onToggleTheme: () -> Unit
+    onToggleTheme: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -883,18 +926,33 @@ private fun HeroStudioBanner(
                 )
             }
 
-            IconButton(
-                onClick = onToggleTheme,
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = Color.White.copy(alpha = 0.14f),
-                    contentColor = Color.White
-                ),
-                modifier = Modifier.testTag("toggle_theme_button")
-            ) {
-                Icon(
-                    imageVector = if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                    contentDescription = stringResource(R.string.cd_swap_theme)
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IconButton(
+                    onClick = onOpenSettings,
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = Color.White.copy(alpha = 0.14f),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("open_settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "Réglages et Diagnostic Firebase"
+                    )
+                }
+                IconButton(
+                    onClick = onToggleTheme,
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = Color.White.copy(alpha = 0.14f),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("toggle_theme_button")
+                ) {
+                    Icon(
+                        imageVector = if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                        contentDescription = stringResource(R.string.cd_swap_theme)
+                    )
+                }
             }
         }
     }

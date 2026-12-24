@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
+import com.example.app.AppCheckRuntime
 import com.example.data.model.AudioClipEntity
 import com.example.data.model.ClipCategory
 import com.example.data.model.ReelAspectRatio
@@ -158,7 +159,9 @@ class SceneImageAiService {
         block: suspend (GenerativeModel) -> T
     ): T {
         try {
-            return withTimeout(PROMPT_PRIMARY_TIMEOUT_MS) { block(primaryPlanModel) }
+            return withTimeout(PROMPT_PRIMARY_TIMEOUT_MS) {
+                AppCheckRuntime.withAppCheckRetry(TAG) { block(primaryPlanModel) }
+            }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Primary scene planner timed out; falling back", e)
@@ -225,10 +228,12 @@ class SceneImageAiService {
 
             val safePrompt = "$promptEn Ultra-realistic editorial photography, natural cinematic lighting, shallow depth of field, high detail, absolutely no text, no words, no letters, no watermark, no logos."
             val bitmap = withTimeout(IMAGE_GEN_TIMEOUT_MS) {
-                val response = imageModel.generateContent(safePrompt)
-                response.candidates.firstOrNull()
-                    ?.content?.parts?.filterIsInstance<ImagePart>()
-                    ?.firstOrNull()?.image
+                AppCheckRuntime.withAppCheckRetry(TAG) {
+                    val response = imageModel.generateContent(safePrompt)
+                    response.candidates.firstOrNull()
+                        ?.content?.parts?.filterIsInstance<ImagePart>()
+                        ?.firstOrNull()?.image
+                }
             } ?: throw IllegalStateException("Aucune image renvoyée par le modèle pour la scène ${idx + 1}.")
 
             val file = File(outDir, "scene_${clip.id}_${ts}_$idx.jpg")
@@ -257,7 +262,7 @@ class SceneImageAiService {
             error is TimeoutCancellationException || error is RequestTimeoutException ->
                 "La génération d’image IA a expiré (60 s). Réessayez."
             "app check" in lower || "403" in lower ->
-                "Accès Firebase App Check refusé (403). Relancez l’application."
+                AppCheckRuntime.APP_CHECK_403_USER_MESSAGE
             "billing" in lower || "blaze" in lower ->
                 "La génération d’images IA nécessite l’activation du forfait Firebase Blaze sur le projet."
             "quota" in lower || "429" in lower || "resource_exhausted" in lower ->

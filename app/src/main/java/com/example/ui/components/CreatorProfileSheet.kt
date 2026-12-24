@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
@@ -22,6 +23,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -52,7 +54,8 @@ import com.example.data.model.SlideTransitionStyle
 fun CreatorProfileSheet(
     profile: CreatorProfile,
     onSave: (CreatorProfile) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenFirebaseDiagnostic: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var handle by remember(profile) { mutableStateOf(profile.handleText) }
@@ -274,6 +277,19 @@ fun CreatorProfileSheet(
                 Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Enregistrer mon profil")
+            }
+            if (onOpenFirebaseDiagnostic != null) {
+                OutlinedButton(
+                    onClick = onOpenFirebaseDiagnostic,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_firebase_diagnostic_button")
+                ) {
+                    Icon(Icons.Outlined.BugReport, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Diagnostic Firebase (App Check)")
+                }
             }
             Spacer(Modifier.height(18.dp))
         }

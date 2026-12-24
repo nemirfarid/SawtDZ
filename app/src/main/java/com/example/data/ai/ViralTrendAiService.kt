@@ -1,6 +1,7 @@
 package com.example.data.ai
 
 import android.util.Log
+import com.example.app.AppCheckRuntime
 import com.example.data.audio.AmbientBedStyle
 import com.example.data.audio.HookSfxType
 import com.example.data.model.AudioClipEntity
@@ -191,7 +192,9 @@ class ViralTrendAiService {
             return buffer.toString()
         }
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { streamFrom(primary) }
+            return withTimeout(PRIMARY_TIMEOUT_MS) {
+                AppCheckRuntime.withAppCheckRetry(TAG) { streamFrom(primary) }
+            }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Primary viral AI timed out; falling back", e)
@@ -251,7 +254,7 @@ class ViralTrendAiService {
             error is TimeoutCancellationException || error is RequestTimeoutException ->
                 "L’analyse des tendances virales a expiré. Réessayez."
             "app check" in lower || "403" in lower ->
-                "Accès Firebase App Check refusé (403). Relancez l’application."
+                AppCheckRuntime.APP_CHECK_403_USER_MESSAGE
             "quota" in lower || "429" in lower || "resource_exhausted" in lower ->
                 "Quota IA temporairement atteint. Patientez quelques instants."
             "network" in lower || "unable to resolve host" in lower || "failed to connect" in lower ->

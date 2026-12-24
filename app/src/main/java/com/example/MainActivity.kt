@@ -56,10 +56,12 @@ import com.example.data.audio.AudioExporter
 import com.example.data.audio.VideoExporter
 import com.example.data.model.AudioClipEntity
 import com.example.data.model.ExportFormat
+import com.example.data.model.VoiceEngineMode
 import com.example.ui.components.CreatorProfileSheet
 import com.example.ui.components.DialogueReelSheet
 import com.example.ui.components.DockedAudioPlayerBar
 import com.example.ui.components.ExpandedAudioPlayerSheet
+import com.example.ui.components.FirebaseDiagnosticSheet
 import com.example.ui.components.SeriesCreatorSheet
 import com.example.ui.components.VoiceSelectorSheet
 import com.example.ui.screens.HookAssistantScreen
@@ -109,6 +111,7 @@ private fun SawtDzAppRoot(
     var pendingExportClip by remember { mutableStateOf<Pair<AudioClipEntity, ExportFormat>?>(null) }
     var pendingExportVideo by remember { mutableStateOf<File?>(null) }
     var showPlayerSheet by remember { mutableStateOf(false) }
+    var showFirebaseDiagnosticSheet by remember { mutableStateOf(false) }
 
     val activeClip = remember(playbackState.activeClipId, uiState.clips) {
         playbackState.activeClipId?.let { id ->
@@ -464,6 +467,8 @@ private fun SawtDzAppRoot(
                             onCopiedNotice = viewModel::showMessage,
                             onOpenDialogueSheet = { viewModel.setDialogueSheetVisible(true) },
                             onOpenSeriesSheet = { viewModel.setSeriesSheetVisible(true) },
+                            onOpenSettings = { viewModel.setCreatorProfileSheetVisible(true) },
+                            onOpenFirebaseDiagnostic = { showFirebaseDiagnosticSheet = true },
                             modifier = Modifier.weight(1f)
                         )
 
@@ -512,6 +517,12 @@ private fun SawtDzAppRoot(
                             onToggleWeeklyDayCompleted = viewModel::toggleWeeklyDayCompleted,
                             onOpenCreatorProfile = { viewModel.setCreatorProfileSheetVisible(true) },
                             onCopiedNotice = viewModel::showMessage,
+                            onSwitchToOffline = {
+                                viewModel.selectEngineMode(VoiceEngineMode.LOCAL_DEVICE)
+                                viewModel.selectTab(AppTab.STUDIO)
+                                viewModel.showMessage("Mode Hors-ligne activé.")
+                            },
+                            onOpenFirebaseDiagnostic = { showFirebaseDiagnosticSheet = true },
                             modifier = Modifier.weight(1f)
                         )
 
@@ -730,7 +741,23 @@ private fun SawtDzAppRoot(
         CreatorProfileSheet(
             profile = uiState.creatorProfile,
             onSave = viewModel::saveCreatorProfile,
-            onDismiss = { viewModel.setCreatorProfileSheetVisible(false) }
+            onDismiss = { viewModel.setCreatorProfileSheetVisible(false) },
+            onOpenFirebaseDiagnostic = {
+                viewModel.setCreatorProfileSheetVisible(false)
+                showFirebaseDiagnosticSheet = true
+            }
+        )
+    }
+
+    if (showFirebaseDiagnosticSheet) {
+        FirebaseDiagnosticSheet(
+            onSwitchToOffline = {
+                viewModel.selectEngineMode(VoiceEngineMode.LOCAL_DEVICE)
+                viewModel.selectTab(AppTab.STUDIO)
+                viewModel.showMessage("Mode Hors-ligne activé.")
+            },
+            onNotice = viewModel::showMessage,
+            onDismiss = { showFirebaseDiagnosticSheet = false }
         )
     }
 
