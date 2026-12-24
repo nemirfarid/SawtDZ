@@ -22,6 +22,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -122,15 +125,18 @@ import com.example.data.audio.HookSfxType
 import com.example.data.audio.PlaybackState
 import com.example.data.audio.TrendingAudioCatalog
 import com.example.data.audio.WavAudioUtils
+import com.example.data.local.BuiltInStylePresets
 import com.example.data.local.CreatorProfile
 import com.example.data.local.PublishChecklistState
 import com.example.data.local.PublishReminderPreset
+import com.example.data.local.VideoStylePreset
 import com.example.data.model.AudioClipEntity
 import com.example.data.model.CaptionPosition
 import com.example.data.model.CinemaColorGrade
 import com.example.data.model.ClipSourceKind
 import com.example.data.model.DarijaCatalog
 import com.example.data.model.DialectRegion
+import com.example.data.model.KaraokeColorStyle
 import com.example.data.model.ReelAspectRatio
 import com.example.data.model.ReelFullScriptKit
 import com.example.data.ai.GeneratedSceneAsset
@@ -154,9 +160,16 @@ import com.example.data.model.ViralScoreEngine
 import com.example.ui.components.AudioTrimEditorCard
 import com.example.ui.components.CinemaGradeAndGrainCard
 import com.example.ui.components.CollapsibleSectionCard
+import com.example.data.audio.MusicSyncEngine
+import com.example.data.audio.TrendingAudioPick
 import com.example.ui.components.CoverAndCarouselCard
+import com.example.ui.components.FollowerMagnetCard
+import com.example.ui.components.MusicSyncControlsCard
 import com.example.ui.components.PublicationKitCard
 import com.example.ui.components.PublishChecklistCard
+import com.example.ui.components.SafeZoneOverlay
+import com.example.ui.components.SoundLibrarySheet
+import com.example.ui.components.StylePresetsBar
 import com.example.ui.components.VideoPreviewDialog
 import com.example.ui.components.ViralScoreAuditCard
 import com.example.ui.components.ViralTrendAdapterCard
@@ -241,6 +254,26 @@ fun VideoStudioScreen(
     onGenerateCarousel: (AudioClipEntity, ReelVideoOptions, Boolean, String, String) -> Unit = { _, _, _, _, _ -> },
     onSaveCarousel: (List<File>) -> Unit = {},
     onShareCarousel: (List<File>, String) -> Unit = { _, _ -> },
+    favoriteTrackIds: Set<String> = emptySet(),
+    previewingTrackId: String? = null,
+    onToggleFavoriteTrack: (String) -> Unit = {},
+    onTogglePreviewTrack: (TrendingAudioPick) -> Unit = {},
+    onStopTrackPreview: () -> Unit = {},
+    isDuplicatingHookVoice: Boolean = false,
+    onDuplicateWithNewHookAndVoice: (AudioClipEntity, String) -> Unit = { _, _ -> },
+    onOpenDialogueSheet: () -> Unit = {},
+    isExtendingScriptForMusic: Boolean = false,
+    extendedScriptSuggestionAr: String? = null,
+    extendedScriptSuggestionFr: String? = null,
+    onExtendScriptForMusic: (AudioClipEntity, Int) -> Unit = { _, _ -> },
+    onApplyExtendedScript: (AudioClipEntity) -> Unit = {},
+    onDismissExtendedScript: () -> Unit = {},
+    stylePresets: List<VideoStylePreset> = BuiltInStylePresets.all,
+    activeStylePresetId: String? = null,
+    onSaveStylePreset: (String, ReelVideoOptions) -> Unit = { _, _ -> },
+    onDeleteStylePreset: (String) -> Unit = {},
+    onSelectStylePreset: (String?) -> Unit = {},
+    onOpenSeriesSheet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -353,6 +386,7 @@ fun VideoStudioScreen(
 
                 // Collapsible fast-mode flags (collapsed by default for a clean quick workflow)
                 var expandViralScore by remember(selectedClip.id) { mutableStateOf(false) }
+                var expandFollowerMagnet by remember(selectedClip.id) { mutableStateOf(false) }
                 var expandCoverCarousel by remember(selectedClip.id) { mutableStateOf(false) }
                 var expandViralAdapter by remember(selectedClip.id) { mutableStateOf(false) }
                 var expandOverlays by remember(selectedClip.id) { mutableStateOf(false) }
@@ -361,8 +395,65 @@ fun VideoStudioScreen(
                 var expandAudioTrim by remember(selectedClip.id) { mutableStateOf(false) }
                 var expandSoundDesign by remember(selectedClip.id) { mutableStateOf(false) }
                 var expandChecklist by remember(selectedClip.id) { mutableStateOf(false) }
+                var showSoundLibrarySheet by remember { mutableStateOf(false) }
+                var showSafeZoneOverlay by remember { mutableStateOf(false) }
+                var showCommentPrompt by remember(selectedClip.id) { mutableStateOf(false) }
+                var commentPromptText by remember(selectedClip.id) { mutableStateOf("واش رايك؟ جاوب فالتعليقات!") }
+                var showSaveBadge by remember(selectedClip.id) { mutableStateOf(false) }
+                var enableDoubleTapCue by remember(selectedClip.id) { mutableStateOf(false) }
+                var enableKineticCta by remember(selectedClip.id) { mutableStateOf(true) }
                 var customMusicUri by remember(selectedClip.id) { mutableStateOf<String?>(null) }
                 var customMusicTitle by remember(selectedClip.id) { mutableStateOf("") }
+                var customMusicDurationMs by remember(selectedClip.id) { mutableStateOf(0L) }
+                var musicStartOffsetMs by remember(selectedClip.id) { mutableStateOf(0L) }
+                var matchVideoToMusic by remember(selectedClip.id) { mutableStateOf(false) }
+                var trimMusicToVoiceEnd by remember(selectedClip.id) { mutableStateOf(false) }
+                var trimMusicTo90s by remember(selectedClip.id) { mutableStateOf(false) }
+                var detectedBeatMs by remember(selectedClip.id) { mutableStateOf<List<Long>>(emptyList()) }
+                var isAnalyzingBeats by remember(selectedClip.id) { mutableStateOf(false) }
+
+                // Read exact duration + run native PCM onset beat detection off main thread whenever MP3 changes
+                LaunchedEffect(customMusicUri) {
+                    val uriStr = customMusicUri
+                    if (uriStr.isNullOrBlank()) {
+                        customMusicDurationMs = 0L
+                        musicStartOffsetMs = 0L
+                        detectedBeatMs = emptyList()
+                        isAnalyzingBeats = false
+                        return@LaunchedEffect
+                    }
+                    isAnalyzingBeats = true
+                    val parsedUri = Uri.parse(uriStr)
+                    val duration = withContext(Dispatchers.IO) {
+                        LocalAudioDecoder.queryDurationMs(context, parsedUri) ?: 0L
+                    }
+                    customMusicDurationMs = duration
+                    val analyzeSec = ((duration / 1000L).toInt() + 2).coerceIn(95, 240)
+                    val beats = withContext(Dispatchers.Default) {
+                        val pcm = withContext(Dispatchers.IO) {
+                            runCatching {
+                                LocalAudioDecoder.decodeUriToPcm(
+                                    context = context,
+                                    uri = parsedUri,
+                                    targetSampleRate = 16_000,
+                                    targetChannels = 1,
+                                    maxDurationSeconds = analyzeSec
+                                )
+                            }.getOrNull()
+                        }
+                        if (pcm != null) {
+                            MusicSyncEngine.detectBeatTimestampsMs(
+                                pcmBytes = pcm,
+                                sampleRate = 16_000,
+                                channels = 1,
+                                maxDurationMs = analyzeSec * 1000L
+                            )
+                        } else emptyList()
+                    }
+                    detectedBeatMs = beats
+                    isAnalyzingBeats = false
+                }
+
                 val audioPickerLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
                 ) { uri: Uri? ->
@@ -375,6 +466,13 @@ fun VideoStudioScreen(
                         }
                         customMusicUri = uri.toString()
                         customMusicTitle = LocalAudioDecoder.queryDisplayName(context, uri)
+                        musicStartOffsetMs = 0L
+                        matchVideoToMusic = true
+                        trimMusicToVoiceEnd = false
+                        trimMusicTo90s = false
+                        detectedBeatMs = emptyList()
+                        expandSoundDesign = true
+                        onDismissExtendedScript()
                         onResetGenerated()
                         onCopiedNotice("Musique importée : $customMusicTitle")
                     }
@@ -403,6 +501,7 @@ fun VideoStudioScreen(
                     mutableStateOf(startWithText && selectedClip.darijaArabizi.isNotBlank())
                 }
                 var karaokeSubtitles by remember(selectedClip.id) { mutableStateOf(true) }
+                var karaokeStyle by remember(selectedClip.id) { mutableStateOf(KaraokeColorStyle.THEME) }
                 var showWaveform by remember(selectedClip.id) { mutableStateOf(false) }
                 var showProgressBar by remember(selectedClip.id, creatorProfile.defaultCleanMode) { mutableStateOf(startWithText) }
                 var showHandle by remember(selectedClip.id, creatorProfile.defaultCleanMode, creatorProfile.handleText) {
@@ -450,17 +549,26 @@ fun VideoStudioScreen(
                     bundledResIds
                 ) {
                     value = withContext(Dispatchers.IO) {
-                        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                        val targetMaxPx = if (backgroundImageUris.size > 10) 360 else 540
                         if (backgroundImageUris.isNotEmpty()) {
                             backgroundImageUris.mapNotNull { uriStr ->
                                 runCatching {
                                     val uri = Uri.parse(uriStr)
+                                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                                        BitmapFactory.decodeStream(stream, null, bounds)
+                                    }
+                                    val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+                                    var sample = 1
+                                    while (maxDim / sample > targetMaxPx * 2) sample *= 2
+                                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
                                     context.contentResolver.openInputStream(uri)?.use { stream ->
                                         BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
                                     }
                                 }.getOrNull()
                             }
                         } else {
+                            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
                             bundledResIds.mapNotNull { resId ->
                                 runCatching {
                                     BitmapFactory.decodeResource(context.resources, resId, opts)?.asImageBitmap()
@@ -481,11 +589,17 @@ fun VideoStudioScreen(
                     showHookOverlay = showHookOverlay,
                     showFollowCta = showFollowCta,
                     followCtaText = followCtaText,
+                    enableKineticCta = enableKineticCta,
+                    showCommentPrompt = showCommentPrompt,
+                    commentPromptText = commentPromptText,
+                    showSaveBadge = showSaveBadge,
+                    enableDoubleTapCue = enableDoubleTapCue,
                     subtitleText = subtitleText,
                     secondaryText = secondaryText,
                     showArabicSubtitle = showArabic,
                     showSecondarySubtitle = showSecondary,
                     karaokeSubtitles = karaokeSubtitles,
+                    karaokeStyle = karaokeStyle,
                     showWaveform = showWaveform,
                     showProgressBar = showProgressBar,
                     showHandle = showHandle,
@@ -506,8 +620,33 @@ fun VideoStudioScreen(
                     ambientBed = ambientBed,
                     ambientVolume = ambientVolume,
                     customMusicUri = customMusicUri,
-                    customMusicTitle = customMusicTitle
+                    customMusicTitle = customMusicTitle,
+                    musicStartOffsetMs = musicStartOffsetMs,
+                    matchVideoToMusic = matchVideoToMusic && customMusicUri != null,
+                    musicDurationMs = customMusicDurationMs,
+                    trimMusicToVoiceEnd = trimMusicToVoiceEnd,
+                    trimMusicTo90s = trimMusicTo90s,
+                    musicFadeOutMs = if (trimMusicToVoiceEnd || trimMusicTo90s) MusicSyncEngine.DEFAULT_FADE_OUT_MS else 0L,
+                    beatTimestampsMs = detectedBeatMs
                 )
+
+                val musicSyncSummary = remember(
+                    selectedClip.durationMs,
+                    customMusicDurationMs,
+                    musicStartOffsetMs,
+                    matchVideoToMusic,
+                    trimMusicToVoiceEnd,
+                    trimMusicTo90s
+                ) {
+                    MusicSyncEngine.evaluateSync(
+                        voiceDurationMs = selectedClip.durationMs,
+                        musicDurationMs = customMusicDurationMs,
+                        matchVideoToMusic = matchVideoToMusic && customMusicUri != null,
+                        trimMusicToVoiceEnd = trimMusicToVoiceEnd,
+                        trimMusicTo90s = trimMusicTo90s,
+                        musicStartOffsetMs = musicStartOffsetMs
+                    )
+                }
 
                 val effectivePhotoCount = remember(backgroundImageUris, bundledResIds) {
                     if (backgroundImageUris.isNotEmpty()) backgroundImageUris.size else bundledResIds.size
@@ -518,7 +657,9 @@ fun VideoStudioScreen(
 
                 val isActive = playbackState.activeClipId == selectedClip.id || isMixPreviewPlaying
                 val isPlaying = isActive && playbackState.isPlaying
-                val durationMs = if (isActive && playbackState.durationMs > 0L) {
+                val durationMs = if (customMusicUri != null && matchVideoToMusic && customMusicDurationMs > 0L) {
+                    musicSyncSummary.effectiveVideoDurationMs
+                } else if (isActive && playbackState.durationMs > 0L) {
                     playbackState.durationMs
                 } else {
                     selectedClip.durationMs.coerceAtLeast(1000L)
@@ -620,6 +761,7 @@ fun VideoStudioScreen(
                         positionMs = positionMs,
                         durationMs = durationMs,
                         isPlaying = isPlaying,
+                        showSafeZoneOverlay = showSafeZoneOverlay,
                         onTogglePlay = { onTogglePlayClip(selectedClip) },
                         modifier = Modifier.width(
                             when (aspectRatio) {
@@ -629,6 +771,45 @@ fun VideoStudioScreen(
                             }
                         )
                     )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        FilterChip(
+                            selected = showSafeZoneOverlay,
+                            onClick = { showSafeZoneOverlay = !showSafeZoneOverlay },
+                            label = {
+                                Text(
+                                    text = if (showSafeZoneOverlay) "Zones sûres : ON" else "Zones sûres TikTok / IG",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            modifier = Modifier.testTag("video_safe_zone_toggle")
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = onOpenDialogueSheet,
+                            label = {
+                                Text(
+                                    text = "Dialogue 2 voix DZ",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            modifier = Modifier.testTag("video_open_dialogue_chip")
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = onOpenSeriesSheet,
+                            label = {
+                                Text(
+                                    text = "Série 3 parties",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            modifier = Modifier.testTag("video_open_series_chip")
+                        )
+                    }
                     if (options.hasAnyOverlay) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -662,6 +843,44 @@ fun VideoStudioScreen(
                     }
                 }
 
+                // 1-Tap Style Presets Bar (built-in pro looks + custom saved setups)
+                StylePresetsBar(
+                    presets = stylePresets,
+                    activePresetId = activeStylePresetId,
+                    enabled = !isRendering,
+                    onApplyPreset = { preset ->
+                        aspectRatio = preset.aspectRatio
+                        theme = preset.theme
+                        colorGrade = preset.colorGrade
+                        enableFilmGrain = preset.enableFilmGrain
+                        transitionStyle = preset.transitionStyle
+                        photoPack = ReelPhotoPack.fromId(preset.photoPackId)
+                        captionPosition = preset.captionPosition
+                        karaokeSubtitles = preset.karaokeSubtitles
+                        karaokeStyle = preset.karaokeStyle
+                        showProgressBar = preset.showProgressBar
+                        showWaveform = preset.showWaveform
+                        showFollowCta = preset.showFollowCta
+                        enableKineticCta = preset.enableKineticCta
+                        showCommentPrompt = preset.showCommentPrompt
+                        showSaveBadge = preset.showSaveBadge
+                        enableDoubleTapCue = preset.enableDoubleTapCue
+                        if (customMusicUri == null) {
+                            ambientBed = preset.ambientBed
+                        }
+                        ambientVolume = preset.ambientVolume
+                        hookSfx = preset.hookSfx
+                        if (preset.karaokeSubtitles) showArabic = true
+                        onSelectStylePreset(preset.id)
+                        onResetGenerated()
+                        onCopiedNotice("Style « ${preset.name} » appliqué !")
+                    },
+                    onSaveCurrentAsPreset = { name ->
+                        onSaveStylePreset(name, options)
+                    },
+                    onDeletePreset = onDeleteStylePreset
+                )
+
                 // 2a. Collapsible Overlay Controls (Clean Video Mode by default in fast mode)
                 CollapsibleSectionCard(
                     title = "Affichage sur la vidéo (écrits & wave)",
@@ -691,6 +910,9 @@ fun VideoStudioScreen(
                                         showArabic = false
                                         showSecondary = false
                                         showFollowCta = false
+                                        showCommentPrompt = false
+                                        showSaveBadge = false
+                                        enableDoubleTapCue = false
                                         showWaveform = false
                                         showProgressBar = false
                                         showHandle = false
@@ -715,6 +937,9 @@ fun VideoStudioScreen(
                                         showArabic = false
                                         showSecondary = false
                                         showFollowCta = false
+                                        showCommentPrompt = false
+                                        showSaveBadge = false
+                                        enableDoubleTapCue = false
                                         showWaveform = false
                                         showProgressBar = false
                                         showHandle = false
@@ -813,6 +1038,43 @@ fun VideoStudioScreen(
                                     enabled = !isRendering,
                                     modifier = Modifier.testTag("video_karaoke_switch")
                                 )
+                            }
+                        }
+                        AnimatedVisibility(visible = showArabic && karaokeSubtitles) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                KaraokeColorStyle.entries.forEach { style ->
+                                    FilterChip(
+                                        selected = karaokeStyle == style,
+                                        onClick = {
+                                            karaokeStyle = style
+                                            onSelectStylePreset(null)
+                                            onResetGenerated()
+                                        },
+                                        leadingIcon = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(12.dp)
+                                                    .clip(CircleShape)
+                                                    .background(style.swatchColor(theme))
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = style.labelFr,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        },
+                                        enabled = !isRendering,
+                                        modifier = Modifier.testTag("video_karaoke_style_${style.id}")
+                                    )
+                                }
                             }
                         }
                         OverlayToggleRow(
@@ -1644,6 +1906,62 @@ fun VideoStudioScreen(
                     onShareCarousel = { files -> onShareCarousel(files, selectedClip.title) }
                 )
 
+                // 4.0d Collapsible Follower Magnet & Interactive Engagement Pack
+                FollowerMagnetCard(
+                    showCommentPrompt = showCommentPrompt,
+                    commentPromptText = commentPromptText,
+                    showSaveBadge = showSaveBadge,
+                    enableDoubleTapCue = enableDoubleTapCue,
+                    enableKineticCta = enableKineticCta,
+                    expanded = expandFollowerMagnet,
+                    enabled = !isRendering,
+                    onToggleExpanded = { expandFollowerMagnet = !expandFollowerMagnet },
+                    onActivateViralFollowerPack = {
+                        aspectRatio = ReelAspectRatio.VERTICAL_9_16
+                        showHookOverlay = true
+                        showArabic = true
+                        showFollowCta = true
+                        showProgressBar = true
+                        enableHookZoomPunch = true
+                        enableViralPacingReset = true
+                        transitionStyle = SlideTransitionStyle.ZOOM_PUSH
+                        showCommentPrompt = true
+                        showSaveBadge = true
+                        enableDoubleTapCue = true
+                        enableKineticCta = true
+                        if (hookSfx == HookSfxType.NONE) hookSfx = HookSfxType.WHOOSH
+                        if (customMusicUri == null && ambientBed == AmbientBedStyle.NONE) {
+                            ambientBed = AmbientBedStyle.RAI_TRAP_DZ
+                            ambientVolume = 0.16f
+                        }
+                        if (colorGrade == CinemaColorGrade.NATURAL) {
+                            colorGrade = CinemaColorGrade.GOLDEN_ALGIERS
+                        }
+                        onResetGenerated()
+                        onCopiedNotice("Pack Viral +Abonnés activé ! Prêt à attirer des followers.")
+                    },
+                    onToggleCommentPrompt = {
+                        showCommentPrompt = it
+                        onResetGenerated()
+                    },
+                    onCommentPromptTextChange = {
+                        commentPromptText = it
+                        onResetGenerated()
+                    },
+                    onToggleSaveBadge = {
+                        showSaveBadge = it
+                        onResetGenerated()
+                    },
+                    onToggleDoubleTapCue = {
+                        enableDoubleTapCue = it
+                        onResetGenerated()
+                    },
+                    onToggleKineticCta = {
+                        enableKineticCta = it
+                        onResetGenerated()
+                    }
+                )
+
                 // 4a. Collapsible Cinema Color Grading & Subtle Film Grain
                 CinemaGradeAndGrainCard(
                     colorGrade = colorGrade,
@@ -1769,16 +2087,33 @@ fun VideoStudioScreen(
                             }
                         }
 
-                        // 2025/2026 Viral Audio Trends Strip (copyright-free matching beats + official search hints)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // 2025/2026 Viral Audio Trends Strip + Full 16-Track TikTok-Style Sound Library Button
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { showSoundLibrarySheet = true },
+                                enabled = !isRendering,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("video_open_sound_library_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MusicNote,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Parcourir la bibliothèque (${TrendingAudioCatalog.picks.size} beats viraux)")
+                            }
+
                             Text(
-                                text = "Ambiances inspirées des hits viraux (sans droits)",
+                                text = "Sélection HOT (0 strike — écoute complète dans la bibliothèque)",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Beats originaux SawtDZ intégrés (0 strike). Pour les chansons sous licence, utilisez le mot-clé dans TikTok/IG avant publication.",
+                                text = "Beats originaux SawtDZ intégrés. Pour les chansons sous licence, copiez le mot-clé dans TikTok/IG avant publication.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1788,7 +2123,7 @@ fun VideoStudioScreen(
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                TrendingAudioCatalog.picks.forEach { pick ->
+                                TrendingAudioCatalog.picks.filter { it.isHot }.forEach { pick ->
                                     val isSelected = customMusicUri == null && ambientBed == pick.matchingBed
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
@@ -1960,6 +2295,13 @@ fun VideoStudioScreen(
                                             onClick = {
                                                 customMusicUri = null
                                                 customMusicTitle = ""
+                                                customMusicDurationMs = 0L
+                                                musicStartOffsetMs = 0L
+                                                matchVideoToMusic = false
+                                                trimMusicToVoiceEnd = false
+                                                trimMusicTo90s = false
+                                                detectedBeatMs = emptyList()
+                                                onDismissExtendedScript()
                                                 onResetGenerated()
                                             },
                                             modifier = Modifier.testTag("video_clear_custom_music_button")
@@ -1971,6 +2313,56 @@ fun VideoStudioScreen(
                                         }
                                     }
                                 }
+                                MusicSyncControlsCard(
+                                    musicDurationMs = customMusicDurationMs,
+                                    musicStartOffsetMs = musicStartOffsetMs,
+                                    beatCount = detectedBeatMs.size,
+                                    isAnalyzingBeats = isAnalyzingBeats,
+                                    matchVideoToMusic = matchVideoToMusic,
+                                    trimMusicToVoiceEnd = trimMusicToVoiceEnd,
+                                    trimMusicTo90s = trimMusicTo90s,
+                                    syncSummary = musicSyncSummary,
+                                    isExtendingScript = isExtendingScriptForMusic,
+                                    extendedScriptSuggestionAr = extendedScriptSuggestionAr,
+                                    extendedScriptSuggestionFr = extendedScriptSuggestionFr,
+                                    enabled = !isRendering,
+                                    onMusicStartOffsetChanged = { newOffset ->
+                                        musicStartOffsetMs = newOffset
+                                        trimMusicTo90s = false
+                                        onResetGenerated()
+                                    },
+                                    onToggleMatchVideoToMusic = { enabled ->
+                                        matchVideoToMusic = enabled
+                                        if (!enabled) {
+                                            trimMusicToVoiceEnd = false
+                                            trimMusicTo90s = false
+                                        }
+                                        onResetGenerated()
+                                    },
+                                    onTrimMusicToVoiceEnd = {
+                                        trimMusicToVoiceEnd = true
+                                        trimMusicTo90s = false
+                                        onResetGenerated()
+                                        onCopiedNotice("Musique coupée à la fin de la voix avec fondu de 2 s !")
+                                    },
+                                    onUndoTrimToVoiceEnd = {
+                                        trimMusicToVoiceEnd = false
+                                        onResetGenerated()
+                                    },
+                                    onTrimMusicTo90s = {
+                                        trimMusicTo90s = true
+                                        trimMusicToVoiceEnd = false
+                                        onResetGenerated()
+                                        onCopiedNotice("Musique coupée à 1:30 pour Instagram Reels (fondu 2 s).")
+                                    },
+                                    onExtendScriptClicked = { extraSec ->
+                                        onExtendScriptForMusic(selectedClip, extraSec)
+                                    },
+                                    onApplyExtendedScript = {
+                                        onApplyExtendedScript(selectedClip)
+                                    },
+                                    onDismissExtendedScript = onDismissExtendedScript
+                                )
                             }
                             OutlinedButton(
                                 onClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
@@ -2040,6 +2432,45 @@ fun VideoStudioScreen(
                             modifier = Modifier.padding(12.dp)
                         )
                     }
+                }
+
+                // TikTok-style 16-track Sound Library Sheet
+                if (showSoundLibrarySheet) {
+                    SoundLibrarySheet(
+                        selectedBed = ambientBed,
+                        usingCustomMusic = customMusicUri != null,
+                        previewingTrackId = previewingTrackId,
+                        favoriteTrackIds = favoriteTrackIds,
+                        onDismiss = {
+                            onStopTrackPreview()
+                            showSoundLibrarySheet = false
+                        },
+                        onTogglePreview = onTogglePreviewTrack,
+                        onToggleFavorite = onToggleFavoriteTrack,
+                        onSelectTrack = { pick ->
+                            onStopTrackPreview()
+                            customMusicUri = null
+                            customMusicTitle = ""
+                            ambientBed = pick.matchingBed
+                            ambientVolume = pick.recommendedVolume
+                            onResetGenerated()
+                            showSoundLibrarySheet = false
+                            onCopiedNotice("Beat viral « ${pick.titleFr} » activé !")
+                        },
+                        onCopySearchQuery = { query ->
+                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                as? android.content.ClipboardManager
+                            clipboard?.setPrimaryClip(
+                                android.content.ClipData.newPlainText("Son viral", query)
+                            )
+                            onCopiedNotice("Mot-clé copié : $query")
+                        },
+                        onImportCustomMusic = {
+                            onStopTrackPreview()
+                            showSoundLibrarySheet = false
+                            audioPickerLauncher.launch(arrayOf("audio/*"))
+                        }
+                    )
                 }
 
                 // Render Action / Progress / Ready Card
@@ -2188,6 +2619,29 @@ fun VideoStudioScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text("Dupliquer en variante A/B (hook & transition alt.)", maxLines = 1)
                             }
+                            OutlinedButton(
+                                onClick = { onDuplicateWithNewHookAndVoice(selectedClip, options.hookHeadline) },
+                                enabled = !isDuplicatingHookVoice && !isRendering,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("video_studio_duplicate_hook_voice_button")
+                            ) {
+                                if (isDuplicatingHookVoice) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (isDuplicatingHookVoice) {
+                                        "Création nouveau hook + voix…"
+                                    } else {
+                                        "Dupliquer : nouveau hook + autre voix"
+                                    },
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 } else {
@@ -2202,6 +2656,29 @@ fun VideoStudioScreen(
                         Icon(Icons.Rounded.MovieCreation, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Générer MP4 30 fps (${aspectRatio.labelFr})")
+                    }
+                    OutlinedButton(
+                        onClick = { onDuplicateWithNewHookAndVoice(selectedClip, options.hookHeadline) },
+                        enabled = !isDuplicatingHookVoice && !isRendering,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("video_studio_quick_hook_voice_button")
+                    ) {
+                        if (isDuplicatingHookVoice) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isDuplicatingHookVoice) {
+                                "Création nouveau hook + voix…"
+                            } else {
+                                "Variante rapide : nouveau hook + autre voix"
+                            },
+                            maxLines = 1
+                        )
                     }
                 }
 
@@ -2535,6 +3012,7 @@ private fun EmptyVideoStudioState(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VideoStudioPreviewCard(
     clip: AudioClipEntity,
@@ -2544,6 +3022,7 @@ private fun VideoStudioPreviewCard(
     positionMs: Long,
     durationMs: Long,
     isPlaying: Boolean,
+    showSafeZoneOverlay: Boolean = false,
     onTogglePlay: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2554,26 +3033,28 @@ private fun VideoStudioPreviewCard(
     val dialect = DialectRegion.fromId(clip.dialectId)
     val bars = remember(clip.waveformCsv) { WavAudioUtils.parseWaveform(clip.waveformCsv) }
 
-    val arabicSegment = remember(options.subtitleText, options.showArabicSubtitle, durationMs, positionMs) {
-        if (!options.showArabicSubtitle || options.subtitleText.isBlank()) {
+    val voiceDurationMs = clip.durationMs.coerceAtLeast(1000L)
+    val inVoiceWindow = positionMs <= voiceDurationMs
+    val arabicSegment = remember(options.subtitleText, options.showArabicSubtitle, voiceDurationMs, positionMs, inVoiceWindow) {
+        if (!options.showArabicSubtitle || options.subtitleText.isBlank() || !inVoiceWindow) {
             null
         } else {
-            val segments = ReelSubtitleEngine.buildSegments(options.subtitleText, durationMs.coerceAtLeast(1000L), 6)
+            val segments = ReelSubtitleEngine.buildSegments(options.subtitleText, voiceDurationMs, 6)
             ReelSubtitleEngine.activeSegmentAt(segments, positionMs)
         }
     }
-    val arabicPreview = arabicSegment?.text ?: if (options.showArabicSubtitle) options.subtitleText else ""
+    val arabicPreview = arabicSegment?.text.orEmpty()
     val activeWordIdx = remember(arabicSegment, options.karaokeSubtitles, positionMs) {
         if (options.karaokeSubtitles && arabicSegment != null) {
             ReelSubtitleEngine.activeWordIndexAt(arabicSegment, positionMs)
         } else -1
     }
-    val secondaryPreview = remember(options.secondaryText, options.showSecondarySubtitle, durationMs, positionMs) {
-        if (!options.showSecondarySubtitle || options.secondaryText.isBlank()) {
+    val secondaryPreview = remember(options.secondaryText, options.showSecondarySubtitle, voiceDurationMs, positionMs, inVoiceWindow) {
+        if (!options.showSecondarySubtitle || options.secondaryText.isBlank() || !inVoiceWindow) {
             ""
         } else {
-            val segments = ReelSubtitleEngine.buildSegments(options.secondaryText, durationMs.coerceAtLeast(1000L), 8)
-            ReelSubtitleEngine.activeSegmentAt(segments, positionMs)?.text ?: options.secondaryText
+            val segments = ReelSubtitleEngine.buildSegments(options.secondaryText, voiceDurationMs, 8)
+            ReelSubtitleEngine.activeSegmentAt(segments, positionMs)?.text.orEmpty()
         }
     }
 
@@ -2594,40 +3075,63 @@ private fun VideoStudioPreviewCard(
                         val previewWords = remember(arabicPreview) {
                             arabicPreview.split(" ").filter { it.isNotBlank() }
                         }
-                        val annotated = remember(previewWords, activeWordIdx, options.karaokeSubtitles, theme) {
-                            buildAnnotatedString {
-                                previewWords.forEachIndexed { idx, word ->
-                                    if (idx > 0) append(" ")
-                                    val start = length
-                                    append(word)
-                                    val end = length
-                                    if (options.karaokeSubtitles && activeWordIdx >= 0) {
-                                        val style = when {
-                                            idx == activeWordIdx -> SpanStyle(
-                                                color = theme.bgTopColor,
-                                                background = theme.secondaryAccentColor,
-                                                fontWeight = FontWeight.ExtraBold
-                                            )
-                                            idx < activeWordIdx -> SpanStyle(color = theme.textColor)
-                                            else -> SpanStyle(color = theme.textColor.copy(alpha = 0.62f))
-                                        }
-                                        addStyle(style, start, end)
-                                    }
-                                }
-                            }
+                        val wordPopScale = remember(arabicSegment, activeWordIdx, options.karaokeSubtitles, positionMs) {
+                            if (options.karaokeSubtitles && arabicSegment != null && activeWordIdx >= 0) {
+                                val local = ReelSubtitleEngine.activeWordLocalProgress(arabicSegment, activeWordIdx, positionMs)
+                                ReelSubtitleEngine.karaokeWordPopScale(local)
+                            } else 1f
                         }
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                            Text(
-                                text = annotated,
-                                fontFamily = CairoArabicFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = if (isTall) 12.sp else 11.sp,
-                                lineHeight = 16.sp,
-                                color = theme.textColor,
-                                textAlign = TextAlign.Center,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (options.karaokeSubtitles && activeWordIdx >= 0) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    previewWords.forEachIndexed { idx, word ->
+                                        val isActive = idx == activeWordIdx
+                                        val isPast = idx < activeWordIdx
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = if (isActive) options.karaokeStyle.swatchColor(theme) else Color.Transparent,
+                                            modifier = Modifier.graphicsLayer {
+                                                if (isActive) {
+                                                    scaleX = wordPopScale
+                                                    scaleY = wordPopScale
+                                                }
+                                            }
+                                        ) {
+                                            Text(
+                                                text = word,
+                                                fontFamily = CairoArabicFamily,
+                                                fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
+                                                fontSize = if (isTall) 11.5.sp else 10.5.sp,
+                                                color = when {
+                                                    isActive -> Color(options.karaokeStyle.resolvedActiveTextArgb(theme))
+                                                    isPast -> theme.textColor
+                                                    else -> theme.textColor.copy(alpha = 0.58f)
+                                                },
+                                                modifier = Modifier.padding(
+                                                    horizontal = if (isActive) 4.dp else 1.dp,
+                                                    vertical = if (isActive) 1.dp else 0.dp
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = arabicPreview,
+                                    fontFamily = CairoArabicFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = if (isTall) 12.sp else 11.sp,
+                                    lineHeight = 16.sp,
+                                    color = theme.textColor,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                     if (secondaryPreview.isNotBlank()) {
@@ -2702,10 +3206,34 @@ private fun VideoStudioPreviewCard(
             .testTag("video_studio_preview_card")
     ) {
         if (backgroundBitmaps.isNotEmpty()) {
-            val slideState = remember(backgroundBitmaps.size, effectiveVisualProgress) {
-                SlideshowMath.slideStateAt(backgroundBitmaps.size, effectiveVisualProgress)
-            }
             val effectivePosMs = if (isPlaying) positionMs else (effectiveVisualProgress * durationMs).toLong()
+            val previewShotPlan = remember(
+                backgroundBitmaps.size,
+                durationMs,
+                options.matchVideoToMusic,
+                options.customMusicUri,
+                options.beatTimestampsMs,
+                options.musicStartOffsetMs
+            ) {
+                if (options.matchVideoToMusic && !options.customMusicUri.isNullOrBlank()) {
+                    val shiftedBeats = MusicSyncEngine.shiftBeatsForOffset(
+                        beatsMs = options.beatTimestampsMs,
+                        startOffsetMs = options.musicStartOffsetMs
+                    )
+                    MusicSyncEngine.buildShotPlan(
+                        totalDurationMs = durationMs,
+                        imageCount = backgroundBitmaps.size,
+                        beatTimestampsMs = shiftedBeats
+                    )
+                } else emptyList()
+            }
+            val slideState = remember(previewShotPlan, backgroundBitmaps.size, effectiveVisualProgress, effectivePosMs) {
+                if (previewShotPlan.isNotEmpty()) {
+                    MusicSyncEngine.shotStateAt(previewShotPlan, effectivePosMs)
+                } else {
+                    SlideshowMath.slideStateAt(backgroundBitmaps.size, effectiveVisualProgress)
+                }
+            }
             val hookPunch = remember(
                 effectivePosMs,
                 options.hookDurationMs,
@@ -2967,10 +3495,66 @@ private fun VideoStudioPreviewCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                if (options.showFollowCta && options.followCtaText.isNotBlank() && durationMs >= 3500L && positionMs >= durationMs - 2200L) {
+                val previewCommentAlpha = SlideshowMath.commentPromptAlpha(progress, options.showCommentPrompt)
+                if (previewCommentAlpha > 0.05f && options.commentPromptText.isNotBlank() && durationMs >= 4500L) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xDD101822),
+                        border = BorderStroke(1.dp, theme.secondaryAccentColor.copy(alpha = previewCommentAlpha))
+                    ) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                            Text(
+                                text = options.commentPromptText,
+                                fontFamily = CairoArabicFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 8.5.sp,
+                                color = Color.White.copy(alpha = previewCommentAlpha),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+                val previewSaveAlpha = SlideshowMath.saveBadgeAlpha(progress, options.showSaveBadge)
+                if (previewSaveAlpha > 0.05f && durationMs >= 4500L) {
                     Surface(
                         shape = CircleShape,
-                        color = theme.accentColor
+                        color = Color(0xD8141A24),
+                        border = BorderStroke(1.dp, Color(0xFFFFD666).copy(alpha = previewSaveAlpha))
+                    ) {
+                        Text(
+                            text = "احفظ الفيديو ⭐",
+                            fontFamily = CairoArabicFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 8.sp,
+                            color = Color.White.copy(alpha = previewSaveAlpha),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                val previewHeartAlpha = SlideshowMath.doubleTapBurstAlpha(progress, options.enableDoubleTapCue)
+                if (previewHeartAlpha > 0.05f && durationMs >= 4500L) {
+                    Text(
+                        text = "❤️",
+                        fontSize = 24.sp,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = previewHeartAlpha
+                            val s = 0.85f + 0.30f * previewHeartAlpha
+                            scaleX = s
+                            scaleY = s
+                        }
+                    )
+                }
+                if (options.showFollowCta && options.followCtaText.isNotBlank() && durationMs >= 3500L && positionMs >= durationMs - 2600L) {
+                    val ctaElapsed = (positionMs - (durationMs - 2600L)).coerceAtLeast(0L)
+                    val ctaScale = SlideshowMath.kineticCtaScale(ctaElapsed, options.enableKineticCta)
+                    Surface(
+                        shape = CircleShape,
+                        color = theme.accentColor,
+                        border = if (options.enableKineticCta) BorderStroke(1.5.dp, theme.secondaryAccentColor) else null,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = ctaScale
+                            scaleY = ctaScale
+                        }
                     ) {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                             Text(
@@ -3005,6 +3589,11 @@ private fun VideoStudioPreviewCard(
                     )
                 }
             }
+        }
+
+        // Preview-only TikTok / Instagram Reels safe-zone guide overlay (never exported)
+        if (showSafeZoneOverlay) {
+            SafeZoneOverlay(modifier = Modifier.matchParentSize())
         }
 
         // Play / Pause overlay

@@ -144,11 +144,29 @@ object ReelVideoRenderer {
 
         val width = options.aspectRatio.width
         val height = options.aspectRatio.height
-        val durationMs = clip.durationMs.coerceAtLeast(1000L)
+        val voiceDurationMs = clip.durationMs.coerceAtLeast(1000L)
+        val syncSummary = if (!options.customMusicUri.isNullOrBlank()) {
+            MusicSyncEngine.evaluateSync(
+                voiceDurationMs = voiceDurationMs,
+                musicDurationMs = options.musicDurationMs,
+                matchVideoToMusic = options.matchVideoToMusic,
+                trimMusicToVoiceEnd = options.trimMusicToVoiceEnd,
+                trimMusicTo90s = options.trimMusicTo90s,
+                musicStartOffsetMs = options.musicStartOffsetMs
+            )
+        } else null
+        val durationMs = syncSummary?.effectiveVideoDurationMs ?: voiceDurationMs
+        val fadeOutSec = (options.musicFadeOutMs.takeIf { it > 0L } ?: syncSummary?.fadeOutMs ?: 650L) / 1000.0
         val totalFrames = max(FPS, ((durationMs * FPS) / 1000L).toInt())
 
         onProgress(0.03f)
-        val audioTrack = encodeWavToAacSamples(context, wavFile, options)
+        val (audioTrack, detectedBeats) = encodeWavToAacSamples(
+            context = context,
+            wavFile = wavFile,
+            options = options,
+            effectiveDurationMs = durationMs,
+            musicFadeOutSeconds = fadeOutSec
+        )
         currentCoroutineContext().ensureActive()
         onProgress(0.12f)
 
@@ -175,10 +193,11 @@ object ReelVideoRenderer {
         val bars = WavAudioUtils.parseWaveform(clip.waveformCsv).ifEmpty {
             List(36) { idx -> 0.25f + 0.45f * sin(idx * 0.4f).toFloat().let { kotlin.math.abs(it) } }
         }
+        // Subtitles ALWAYS stay strictly locked to the voice track duration, never stretched to music
         val arabicSegments = if (options.showArabicSubtitle) {
             ReelSubtitleEngine.buildSegments(
                 options.subtitleText.ifBlank { clip.darijaArabic },
-                durationMs,
+                voiceDurationMs,
                 maxWordsPerChunk = 6
             )
         } else {
@@ -187,7 +206,7 @@ object ReelVideoRenderer {
         val secondarySegments = if (options.showSecondarySubtitle) {
             ReelSubtitleEngine.buildSegments(
                 options.secondaryText.ifBlank { clip.darijaArabizi },
-                durationMs,
+                voiceDurationMs,
                 maxWordsPerChunk = 8
             )
         } else {
@@ -197,17 +216,29 @@ object ReelVideoRenderer {
         val overscanW = (width * 1.22f).toInt().coerceAtLeast(width)
         val overscanH = (height * 1.22f).toInt().coerceAtLeast(height)
         val photoUris = options.resolvedBackgroundUris()
-        val slideBitmaps = when {
-            photoUris.isNotEmpty() -> photoUris.mapNotNull { uri -> loadCenterCropPhoto(context, uri, overscanW, overscanH) }
-            options.backgroundDrawableResIds.isNotEmpty() -> options.backgroundDrawableResIds.mapNotNull { resId ->
-                loadCenterCropDrawable(context, resId, overscanW, overscanH)
+        val slideSources: List<() -> Bitmap?> = when {
+            photoUris.isNotEmpty() -> photoUris.map { uri -> { loadCenterCropPhoto(context, uri, overscanW, overscanH) } }
+            options.backgroundDrawableResIds.isNotEmpty() -> options.backgroundDrawableResIds.map { resId ->
+                { loadCenterCropDrawable(context, resId, overscanW, overscanH) }
             }
             else -> {
                 val pack = ReelPhotoPack.fromId(options.photoPackId)
-                ReelPhotoPackCatalog.resolveFor(pack, clip).mapNotNull { resId ->
-                    loadCenterCropDrawable(context, resId, overscanW, overscanH)
+                ReelPhotoPackCatalog.resolveFor(pack, clip).map { resId ->
+                    { loadCenterCropDrawable(context, resId, overscanW, overscanH) }
                 }
             }
+        }
+        val slideCache = SlideBitmapCache(loaders = slideSources, maxCached = 6)
+        val rawBeats = options.beatTimestampsMs.ifEmpty { detectedBeats }
+        val effectiveBeats = MusicSyncEngine.shiftBeatsForOffset(rawBeats, options.musicStartOffsetMs)
+        val shotPlan = if (options.matchVideoToMusic && !options.customMusicUri.isNullOrBlank() && slideCache.size > 0) {
+            MusicSyncEngine.buildShotPlan(
+                totalDurationMs = durationMs,
+                imageCount = slideCache.size,
+                beatTimestampsMs = effectiveBeats
+            )
+        } else {
+            emptyList()
         }
         val bgBitmap = createBackgroundBitmap(
             context = context,
@@ -217,7 +248,7 @@ object ReelVideoRenderer {
             height = height,
             arabicTypeface = arabicTypeface,
             latinTypeface = latinTypeface,
-            transparentBaseForSlideshow = slideBitmaps.isNotEmpty()
+            transparentBaseForSlideshow = slideCache.size > 0
         )
         val frameBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val frameCanvas = Canvas(frameBitmap)
@@ -372,15 +403,26 @@ object ReelVideoRenderer {
                 val positionMs = ((frameIdx * 1000L) / FPS).coerceAtMost(durationMs)
                 val ptsUs = (frameIdx * 1_000_000L) / FPS
 
-                val activeArabicSegment = ReelSubtitleEngine.activeSegmentAt(arabicSegments, positionMs)
+                val inVoiceWindow = positionMs <= voiceDurationMs
+                val activeArabicSegment = if (inVoiceWindow) {
+                    ReelSubtitleEngine.activeSegmentAt(arabicSegments, positionMs)
+                } else null
                 val activeWordIdx = if (options.karaokeSubtitles && activeArabicSegment != null) {
                     ReelSubtitleEngine.activeWordIndexAt(activeArabicSegment, positionMs)
                 } else -1
+                val activeWordPopScale = if (options.karaokeSubtitles && activeArabicSegment != null && activeWordIdx >= 0) {
+                    val localProgress = ReelSubtitleEngine.activeWordLocalProgress(activeArabicSegment, activeWordIdx, positionMs)
+                    ReelSubtitleEngine.karaokeWordPopScale(localProgress)
+                } else 1f
+                val activeSecondaryText = if (inVoiceWindow) {
+                    ReelSubtitleEngine.activeSegmentAt(secondarySegments, positionMs)?.text.orEmpty()
+                } else ""
 
                 drawReelFrame(
                     canvas = frameCanvas,
                     bgBitmap = bgBitmap,
-                    slideBitmaps = slideBitmaps,
+                    slideCache = slideCache,
+                    shotPlan = shotPlan,
                     slidePaint = slidePaint,
                     frameIndex = frameIdx,
                     grainPaint = if (grainPaints.isNotEmpty()) grainPaints[frameIdx % grainPaints.size] else null,
@@ -394,7 +436,8 @@ object ReelVideoRenderer {
                     options = options,
                     activeArabic = activeArabicSegment?.text.orEmpty(),
                     activeWordIndex = activeWordIdx,
-                    activeSecondary = ReelSubtitleEngine.activeSegmentAt(secondarySegments, positionMs)?.text.orEmpty(),
+                    activeWordPopScale = activeWordPopScale,
+                    activeSecondary = activeSecondaryText,
                     barPaint = barPaint,
                     ringPaint = ringPaint,
                     progressPaint = progressPaint,
@@ -472,7 +515,7 @@ object ReelVideoRenderer {
                 runCatching { muxer?.stop() }
             }
             runCatching { muxer?.release() }
-            slideBitmaps.forEach { runCatching { it.recycle() } }
+            slideCache.recycleAll()
             grainBitmaps.forEach { runCatching { it.recycle() } }
             runCatching { vignetteBitmap?.recycle() }
             bgBitmap.recycle()
@@ -517,21 +560,39 @@ object ReelVideoRenderer {
     private fun encodeWavToAacSamples(
         context: Context,
         wavFile: File,
-        options: ReelVideoOptions
-    ): EncodedAudioTrack {
+        options: ReelVideoOptions,
+        effectiveDurationMs: Long,
+        musicFadeOutSeconds: Double
+    ): Pair<EncodedAudioTrack, List<Long>> {
         val wavBytes = wavFile.readBytes()
         val parsed = M4aAudioEncoder.extractWavPcm(wavBytes)
             ?: throw IllegalStateException("Audio WAV invalide.")
+        val maxDecodeSec = max(90, ((effectiveDurationMs + options.musicStartOffsetMs + 2_000L) / 1000L).toInt()).coerceAtMost(240)
         val customMusicPcm = options.customMusicUri?.takeIf { it.isNotBlank() }?.let { uriStr ->
             runCatching {
                 LocalAudioDecoder.decodeUriToPcm(
                     context = context,
                     uri = Uri.parse(uriStr),
                     targetSampleRate = parsed.sampleRate,
-                    targetChannels = parsed.channels
+                    targetChannels = parsed.channels,
+                    maxDurationSeconds = maxDecodeSec
                 )
             }.getOrNull()
         }
+        val detectedBeats = if (options.matchVideoToMusic && options.beatTimestampsMs.isEmpty() && customMusicPcm != null) {
+            MusicSyncEngine.detectBeatTimestampsMs(
+                pcmBytes = customMusicPcm,
+                sampleRate = parsed.sampleRate,
+                channels = parsed.channels,
+                maxDurationMs = effectiveDurationMs + options.musicStartOffsetMs + 2_000L
+            )
+        } else emptyList()
+
+        val targetFrames = if (options.matchVideoToMusic && !options.customMusicUri.isNullOrBlank()) {
+            ((effectiveDurationMs * parsed.sampleRate.toLong()) / 1000L).toInt().coerceAtLeast(1)
+        } else -1
+        val offsetFrames = ((options.musicStartOffsetMs.coerceAtLeast(0L) * parsed.sampleRate.toLong()) / 1000L).toInt()
+
         val pcm = SoundDesignMixer.mixIntoPcm(
             voicePcm = parsed.pcmBytes,
             sampleRate = parsed.sampleRate,
@@ -540,7 +601,10 @@ object ReelVideoRenderer {
             ambientBed = options.ambientBed,
             ambientVolume = options.ambientVolume,
             includeCtaChime = options.showFollowCta,
-            customMusicPcm = customMusicPcm
+            customMusicPcm = customMusicPcm,
+            totalDurationOverrideFrames = targetFrames,
+            musicFadeOutSeconds = musicFadeOutSeconds,
+            musicStartOffsetFrames = offsetFrames
         )
         val sampleRate = parsed.sampleRate
         val channels = parsed.channels
@@ -626,7 +690,7 @@ object ReelVideoRenderer {
 
         val finalFormat = outputFormat
             ?: throw IllegalStateException("Impossible d’initialiser la piste audio AAC.")
-        return EncodedAudioTrack(finalFormat, samples)
+        return EncodedAudioTrack(finalFormat, samples) to detectedBeats
     }
 
     private fun createBackgroundBitmap(
@@ -827,7 +891,8 @@ object ReelVideoRenderer {
     private fun drawReelFrame(
         canvas: Canvas,
         bgBitmap: Bitmap,
-        slideBitmaps: List<Bitmap>,
+        slideCache: SlideBitmapCache,
+        shotPlan: List<ShotSegment> = emptyList(),
         slidePaint: Paint,
         frameIndex: Int,
         grainPaint: Paint?,
@@ -841,6 +906,7 @@ object ReelVideoRenderer {
         options: ReelVideoOptions,
         activeArabic: String,
         activeWordIndex: Int,
+        activeWordPopScale: Float = 1f,
         activeSecondary: String,
         barPaint: Paint,
         ringPaint: Paint,
@@ -857,9 +923,13 @@ object ReelVideoRenderer {
     ) {
         val isVertical = height > width
         val theme = options.theme
-        if (slideBitmaps.isNotEmpty()) {
+        if (slideCache.size > 0) {
             canvas.drawColor(theme.bgTopArgb)
-            val state = SlideshowMath.slideStateAt(slideBitmaps.size, progress)
+            val state = if (shotPlan.isNotEmpty()) {
+                MusicSyncEngine.shotStateAt(shotPlan, positionMs)
+            } else {
+                SlideshowMath.slideStateAt(slideCache.size, progress)
+            }
             val hookPunch = SlideshowMath.hookPunchScale(
                 positionMs = positionMs,
                 hookDurationMs = options.hookDurationMs,
@@ -875,30 +945,34 @@ object ReelVideoRenderer {
                 style = options.transitionStyle
             )
             val curTransform = SlideshowMath.kenBurnsTransform(state.currentIndex, state.slideProgress)
-            drawKenBurnsBitmap(
-                canvas = canvas,
-                bitmap = slideBitmaps[state.currentIndex],
-                width = width,
-                height = height,
-                transform = curTransform,
-                paint = slidePaint,
-                alpha = (trans.outgoingAlpha * 255f).toInt(),
-                extraScale = trans.outgoingExtraScale * hookPunch,
-                offsetXFraction = trans.outgoingOffsetX
-            )
-            if (state.blendAlpha > 0.01f && state.nextIndex != state.currentIndex) {
-                val nextTransform = SlideshowMath.kenBurnsTransform(state.nextIndex, 0f)
+            slideCache.get(state.currentIndex)?.let { curBitmap ->
                 drawKenBurnsBitmap(
                     canvas = canvas,
-                    bitmap = slideBitmaps[state.nextIndex],
+                    bitmap = curBitmap,
                     width = width,
                     height = height,
-                    transform = nextTransform,
+                    transform = curTransform,
                     paint = slidePaint,
-                    alpha = (trans.incomingAlpha * 255f).toInt(),
-                    extraScale = trans.incomingExtraScale * hookPunch,
-                    offsetXFraction = trans.incomingOffsetX
+                    alpha = (trans.outgoingAlpha * 255f).toInt(),
+                    extraScale = trans.outgoingExtraScale * hookPunch,
+                    offsetXFraction = trans.outgoingOffsetX
                 )
+            }
+            if (state.blendAlpha > 0.01f && state.nextIndex != state.currentIndex) {
+                val nextTransform = SlideshowMath.kenBurnsTransform(state.nextIndex, 0f)
+                slideCache.get(state.nextIndex)?.let { nextBitmap ->
+                    drawKenBurnsBitmap(
+                        canvas = canvas,
+                        bitmap = nextBitmap,
+                        width = width,
+                        height = height,
+                        transform = nextTransform,
+                        paint = slidePaint,
+                        alpha = (trans.incomingAlpha * 255f).toInt(),
+                        extraScale = trans.incomingExtraScale * hookPunch,
+                        offsetXFraction = trans.incomingOffsetX
+                    )
+                }
             }
         }
         // Subtle cinema radial vignette before overlays so text stays crisp
@@ -1023,12 +1097,14 @@ object ReelVideoRenderer {
                     canvas = canvas,
                     lines = karaokeLines,
                     activeWordIndex = activeWordIndex,
+                    activeWordPopScale = activeWordPopScale,
                     centerX = width / 2f,
                     startY = yCursor,
                     lineHeight = karaokeLineHeight,
                     textPaint = arabicPaint,
                     pillPaint = progressPaint,
                     theme = theme,
+                    karaokeStyle = options.karaokeStyle,
                     isRtl = activeArabic.any { ch -> ch in '\u0600'..'\u06FF' }
                 )
                 yCursor += arabicHeight + 20f
@@ -1144,27 +1220,123 @@ object ReelVideoRenderer {
             }
         }
 
-        // End-of-video Follow CTA pill (last 2.2 seconds)
+        // Interactive Mid-Video Comment Prompt Pill (42%..72%)
+        val commentAlpha = SlideshowMath.commentPromptAlpha(progress, options.showCommentPrompt)
+        val commentText = options.commentPromptText.trim()
+        if (commentAlpha > 0.02f && commentText.isNotEmpty() && durationMs >= 4500L) {
+            val promptMaxW = (width - 170f).toInt().coerceAtLeast(140)
+            val promptLayout = StaticLayout.Builder.obtain(commentText, 0, commentText.length, ctaPaint, promptMaxW)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setIncludePad(false)
+                .setMaxLines(2)
+                .build()
+            val promptW = ((0 until promptLayout.lineCount).maxOfOrNull { promptLayout.getLineWidth(it) } ?: 160f) + 64f
+            val promptH = promptLayout.height + 34f
+            val promptY = if (isVertical) height * 0.46f else height * 0.42f
+            val promptRect = RectF((width - promptW) / 2f, promptY, (width + promptW) / 2f, promptY + promptH)
+            val pop = 0.88f + 0.12f * commentAlpha
+            canvas.save()
+            canvas.scale(pop, pop, promptRect.centerX(), promptRect.centerY())
+            cardPaint.color = Color.argb((220 * commentAlpha).toInt(), 16, 24, 34)
+            canvas.drawRoundRect(promptRect, 28f, 28f, cardPaint)
+            borderPaint.strokeWidth = 4f
+            borderPaint.color = Color.argb(
+                (235 * commentAlpha).toInt(),
+                Color.red(theme.secondaryAccentArgb),
+                Color.green(theme.secondaryAccentArgb),
+                Color.blue(theme.secondaryAccentArgb)
+            )
+            canvas.drawRoundRect(promptRect, 28f, 28f, borderPaint)
+            val prevAlpha = ctaPaint.alpha
+            ctaPaint.alpha = (255 * commentAlpha).toInt()
+            canvas.save()
+            canvas.translate((width - promptMaxW) / 2f, promptRect.top + 17f)
+            promptLayout.draw(canvas)
+            canvas.restore()
+            ctaPaint.alpha = prevAlpha
+            canvas.restore()
+        }
+
+        // Interactive Save-for-later Bookmark Badge (62%..90%)
+        val saveAlpha = SlideshowMath.saveBadgeAlpha(progress, options.showSaveBadge)
+        if (saveAlpha > 0.02f && durationMs >= 4500L) {
+            val saveLabel = "احفظ الفيديو ⭐"
+            val sW = hookTagPaint.measureText(saveLabel) + 46f
+            val sH = 54f
+            val sRect = RectF(width - 60f - sW, if (isVertical) 340f else 240f, width - 60f, (if (isVertical) 340f else 240f) + sH)
+            cardPaint.color = Color.argb((215 * saveAlpha).toInt(), 20, 26, 36)
+            canvas.drawRoundRect(sRect, sH / 2f, sH / 2f, cardPaint)
+            borderPaint.strokeWidth = 2.5f
+            borderPaint.color = Color.argb((220 * saveAlpha).toInt(), 255, 214, 102)
+            canvas.drawRoundRect(sRect, sH / 2f, sH / 2f, borderPaint)
+            val prevA = hookTagPaint.alpha
+            hookTagPaint.alpha = (255 * saveAlpha).toInt()
+            val sBase = sRect.centerY() - (hookTagPaint.descent() + hookTagPaint.ascent()) / 2f
+            canvas.drawText(saveLabel, sRect.centerX(), sBase, hookTagPaint)
+            hookTagPaint.alpha = prevA
+        }
+
+        // Interactive Double-Tap Heart Burst (26%..38%)
+        val heartAlpha = SlideshowMath.doubleTapBurstAlpha(progress, options.enableDoubleTapCue)
+        if (heartAlpha > 0.02f && durationMs >= 4500L) {
+            val heartScale = 0.85f + 0.30f * heartAlpha
+            val cx = width * 0.5f
+            val cy = height * 0.50f
+            val prevA = hookTagPaint.alpha
+            val oldSize = hookTagPaint.textSize
+            canvas.save()
+            canvas.scale(heartScale, heartScale, cx, cy)
+            hookTagPaint.textSize = if (isVertical) 128f else 98f
+            hookTagPaint.alpha = (235 * heartAlpha).toInt()
+            val hBase = cy - (hookTagPaint.descent() + hookTagPaint.ascent()) / 2f
+            canvas.drawText("❤️", cx, hBase, hookTagPaint)
+            canvas.restore()
+            hookTagPaint.textSize = oldSize
+            hookTagPaint.alpha = prevA
+        }
+
+        // End-of-video Animated Follow CTA pill (last 2.6 seconds)
         val ctaText = options.followCtaText.trim()
-        if (options.showFollowCta && ctaText.isNotEmpty() && durationMs >= 3500L && positionMs >= durationMs - 2200L) {
-            val ctaElapsed = (positionMs - (durationMs - 2200L)).coerceAtLeast(0L)
-            val ctaPop = if (ctaElapsed < 220L) 0.85f + 0.15f * (ctaElapsed.toFloat() / 220f) else 1f
+        if (options.showFollowCta && ctaText.isNotEmpty() && durationMs >= 3500L && positionMs >= durationMs - 2600L) {
+            val ctaElapsed = (positionMs - (durationMs - 2600L)).coerceAtLeast(0L)
+            val ctaPop = SlideshowMath.kineticCtaScale(ctaElapsed, options.enableKineticCta)
             val ctaMaxW = (width - 160f).toInt().coerceAtLeast(140)
             val ctaLayout = StaticLayout.Builder.obtain(ctaText, 0, ctaText.length, ctaPaint, ctaMaxW)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
                 .setIncludePad(false)
                 .setMaxLines(1)
                 .build()
-            val ctaW = ((0 until ctaLayout.lineCount).maxOfOrNull { ctaLayout.getLineWidth(it) } ?: 140f) + 64f
-            val ctaH = ctaLayout.height + 28f
+            val ctaW = ((0 until ctaLayout.lineCount).maxOfOrNull { ctaLayout.getLineWidth(it) } ?: 140f) + 74f
+            val ctaH = ctaLayout.height + 30f
             val ctaBottom = if (isVertical) height - 216f else height - 128f
             val ctaRect = RectF((width - ctaW) / 2f, ctaBottom - ctaH, (width + ctaW) / 2f, ctaBottom)
             canvas.save()
             canvas.scale(ctaPop, ctaPop, ctaRect.centerX(), ctaRect.centerY())
+            // Outer pulsing halo ring when kinetic CTA is enabled
+            if (options.enableKineticCta) {
+                val haloExpand = 8f + 10f * ((sin(ctaElapsed * 0.012).toFloat() + 1f) * 0.5f)
+                val haloRect = RectF(
+                    ctaRect.left - haloExpand,
+                    ctaRect.top - haloExpand,
+                    ctaRect.right + haloExpand,
+                    ctaRect.bottom + haloExpand
+                )
+                borderPaint.strokeWidth = 4f
+                borderPaint.color = Color.argb(
+                    135,
+                    Color.red(theme.secondaryAccentArgb),
+                    Color.green(theme.secondaryAccentArgb),
+                    Color.blue(theme.secondaryAccentArgb)
+                )
+                canvas.drawRoundRect(haloRect, (ctaH + haloExpand * 2f) / 2f, (ctaH + haloExpand * 2f) / 2f, borderPaint)
+            }
             progressPaint.color = theme.accentArgb
             canvas.drawRoundRect(ctaRect, ctaH / 2f, ctaH / 2f, progressPaint)
+            borderPaint.strokeWidth = 2.5f
+            borderPaint.color = Color.argb(180, 255, 255, 255)
+            canvas.drawRoundRect(ctaRect, ctaH / 2f, ctaH / 2f, borderPaint)
             canvas.save()
-            canvas.translate((width - ctaMaxW) / 2f, ctaRect.top + 14f)
+            canvas.translate((width - ctaMaxW) / 2f, ctaRect.top + 15f)
             ctaLayout.draw(canvas)
             canvas.restore()
             canvas.restore()
@@ -1231,16 +1403,21 @@ object ReelVideoRenderer {
         canvas: Canvas,
         lines: List<List<KaraokeWord>>,
         activeWordIndex: Int,
+        activeWordPopScale: Float,
         centerX: Float,
         startY: Float,
         lineHeight: Float,
         textPaint: TextPaint,
         pillPaint: Paint,
         theme: com.example.data.model.ReelVisualTheme,
+        karaokeStyle: com.example.data.model.KaraokeColorStyle = com.example.data.model.KaraokeColorStyle.THEME,
         isRtl: Boolean
     ) {
+        val activePillColor = karaokeStyle.resolvedPillArgb(theme)
+        val activeWordTextColor = karaokeStyle.resolvedActiveTextArgb(theme)
         val origColor = textPaint.color
         val origAlign = textPaint.textAlign
+        val origFakeBold = textPaint.isFakeBoldText
         textPaint.textAlign = Paint.Align.CENTER
         val fm = textPaint.fontMetrics
         val gap = 14f
@@ -1252,34 +1429,74 @@ object ReelVideoRenderer {
             val baseline = lineCenterY - (fm.ascent + fm.descent) / 2f
 
             var cursorX = if (isRtl) centerX + totalLineW / 2f else centerX - totalLineW / 2f
+            // Defer drawing active word until last so its pop scale overlays neighbors cleanly
+            var activeWordDraw: (() -> Unit)? = null
+
             for (word in lineWords) {
                 val wordCenterX = if (isRtl) cursorX - word.width / 2f else cursorX + word.width / 2f
                 val isActive = word.globalIndex == activeWordIndex
                 val isPast = word.globalIndex < activeWordIndex
 
                 if (isActive) {
-                    val pillRect = RectF(
-                        wordCenterX - word.width / 2f - 4f,
-                        lineTop + 4f,
-                        wordCenterX + word.width / 2f + 4f,
-                        lineTop + lineHeight - 6f
-                    )
-                    pillPaint.color = theme.secondaryAccentArgb
-                    canvas.drawRoundRect(pillRect, 16f, 16f, pillPaint)
-                    textPaint.color = theme.bgTopArgb
-                } else if (isPast) {
-                    textPaint.color = theme.textArgb
-                } else {
-                    textPaint.color = Color.argb(150, 255, 255, 255)
-                }
+                    val savedCenterX = wordCenterX
+                    val savedWidth = word.width
+                    val savedText = word.text
+                    activeWordDraw = {
+                        canvas.save()
+                        val pop = activeWordPopScale.coerceIn(0.95f, 1.24f)
+                        canvas.scale(pop, pop, savedCenterX, lineCenterY)
+                        // Subtle outer vivid glow
+                        val glowRect = RectF(
+                            savedCenterX - savedWidth / 2f - 10f,
+                            lineTop - 1f,
+                            savedCenterX + savedWidth / 2f + 10f,
+                            lineTop + lineHeight - 1f
+                        )
+                        pillPaint.color = Color.argb(
+                            92,
+                            Color.red(activePillColor),
+                            Color.green(activePillColor),
+                            Color.blue(activePillColor)
+                        )
+                        canvas.drawRoundRect(glowRect, 20f, 20f, pillPaint)
 
-                canvas.drawText(word.text, wordCenterX, baseline, textPaint)
+                        // Solid vivid pill
+                        val pillRect = RectF(
+                            savedCenterX - savedWidth / 2f - 6f,
+                            lineTop + 3f,
+                            savedCenterX + savedWidth / 2f + 6f,
+                            lineTop + lineHeight - 5f
+                        )
+                        pillPaint.color = activePillColor
+                        canvas.drawRoundRect(pillRect, 16f, 16f, pillPaint)
+
+                        textPaint.isFakeBoldText = true
+                        textPaint.color = activeWordTextColor
+                        canvas.drawText(savedText, savedCenterX, baseline, textPaint)
+                        textPaint.isFakeBoldText = origFakeBold
+                        canvas.restore()
+                    }
+                } else {
+                    textPaint.isFakeBoldText = origFakeBold
+                    // Crisp dark shadow for legibility on bright video scenes
+                    textPaint.color = Color.argb(145, 0, 0, 0)
+                    canvas.drawText(word.text, wordCenterX + 1.5f, baseline + 2f, textPaint)
+                    textPaint.color = if (isPast) {
+                        theme.textArgb
+                    } else {
+                        Color.argb(148, 255, 255, 255)
+                    }
+                    canvas.drawText(word.text, wordCenterX, baseline, textPaint)
+                }
                 cursorX = if (isRtl) cursorX - word.width - gap else cursorX + word.width + gap
             }
+
+            activeWordDraw?.invoke()
         }
 
         textPaint.color = origColor
         textPaint.textAlign = origAlign
+        textPaint.isFakeBoldText = origFakeBold
     }
 
     private fun createFilmGrainTiles(count: Int, tileSize: Int): List<Bitmap> {
@@ -1323,5 +1540,50 @@ object ReelVideoRenderer {
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         return bmp
+    }
+
+    /**
+     * Bounded LRU bitmap cache for MP4 slideshow rendering.
+     * Supports up to 30+ attached photos while keeping at most [maxCached] decoded bitmaps in RAM.
+     */
+    private class SlideBitmapCache(
+        private val loaders: List<() -> Bitmap?>,
+        private val maxCached: Int = 6
+    ) {
+        val size: Int get() = loaders.size
+        private val failedIndices = mutableSetOf<Int>()
+        private val cache = object : LinkedHashMap<Int, Bitmap>(maxCached + 2, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Bitmap>?): Boolean {
+                if (size > maxCached && eldest != null) {
+                    runCatching {
+                        if (!eldest.value.isRecycled) eldest.value.recycle()
+                    }
+                    return true
+                }
+                return false
+            }
+        }
+
+        fun get(index: Int): Bitmap? {
+            if (index !in loaders.indices || index in failedIndices) return null
+            val existing = cache[index]
+            if (existing != null && !existing.isRecycled) return existing
+            val loaded = runCatching { loaders[index]() }.getOrNull()
+            if (loaded != null) {
+                cache[index] = loaded
+                return loaded
+            }
+            failedIndices.add(index)
+            return null
+        }
+
+        fun recycleAll() {
+            cache.values.forEach { bmp ->
+                runCatching {
+                    if (!bmp.isRecycled) bmp.recycle()
+                }
+            }
+            cache.clear()
+        }
     }
 }

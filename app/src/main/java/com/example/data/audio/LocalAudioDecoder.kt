@@ -39,6 +39,43 @@ object LocalAudioDecoder {
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Musique importée"
     }
 
+    /**
+     * Reads exact track duration in milliseconds using MediaMetadataRetriever
+     * with a MediaExtractor fallback (instant, zero full decoding, zero storage permissions).
+     */
+    fun queryDurationMs(context: Context, uri: Uri): Long? {
+        val mmrDuration = runCatching {
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull()
+                    ?.takeIf { it > 0L }
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }.getOrNull()
+        if (mmrDuration != null) return mmrDuration
+
+        return runCatching {
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(context, uri, null)
+                for (i in 0 until extractor.trackCount) {
+                    val fmt = extractor.getTrackFormat(i)
+                    val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
+                    if (mime.startsWith("audio/") && fmt.containsKey(MediaFormat.KEY_DURATION)) {
+                        val us = fmt.getLong(MediaFormat.KEY_DURATION)
+                        if (us > 0L) return@runCatching us / 1000L
+                    }
+                }
+                null
+            } finally {
+                runCatching { extractor.release() }
+            }
+        }.getOrNull()
+    }
+
     fun decodeUriToPcm(
         context: Context,
         uri: Uri,

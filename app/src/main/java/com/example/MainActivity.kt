@@ -57,8 +57,10 @@ import com.example.data.audio.VideoExporter
 import com.example.data.model.AudioClipEntity
 import com.example.data.model.ExportFormat
 import com.example.ui.components.CreatorProfileSheet
+import com.example.ui.components.DialogueReelSheet
 import com.example.ui.components.DockedAudioPlayerBar
 import com.example.ui.components.ExpandedAudioPlayerSheet
+import com.example.ui.components.SeriesCreatorSheet
 import com.example.ui.components.VoiceSelectorSheet
 import com.example.ui.screens.HookAssistantScreen
 import com.example.ui.screens.LibraryScreen
@@ -460,6 +462,8 @@ private fun SawtDzAppRoot(
                             onExportClipAs = { clip -> launchExportAs(clip, ExportFormat.M4A) },
                             onCreateVideo = viewModel::openReelCreator,
                             onCopiedNotice = viewModel::showMessage,
+                            onOpenDialogueSheet = { viewModel.setDialogueSheetVisible(true) },
+                            onOpenSeriesSheet = { viewModel.setSeriesSheetVisible(true) },
                             modifier = Modifier.weight(1f)
                         )
 
@@ -613,6 +617,28 @@ private fun SawtDzAppRoot(
                             onGenerateCarousel = viewModel::generateCarouselSlides,
                             onSaveCarousel = viewModel::saveCarouselToGallery,
                             onShareCarousel = viewModel::shareCarouselImages,
+                            favoriteTrackIds = uiState.favoriteTrackIds,
+                            previewingTrackId = if (playbackState.activeClipId == SawtDzViewModel.TRACK_PREVIEW_CLIP_ID && playbackState.isPlaying) {
+                                uiState.previewingTrackId
+                            } else null,
+                            onToggleFavoriteTrack = viewModel::toggleFavoriteTrack,
+                            onTogglePreviewTrack = viewModel::togglePreviewLibraryTrack,
+                            onStopTrackPreview = viewModel::stopTrackPreview,
+                            isDuplicatingHookVoice = uiState.isDuplicatingHookVoice,
+                            onDuplicateWithNewHookAndVoice = viewModel::duplicateWithNewHookAndVoice,
+                            onOpenDialogueSheet = { viewModel.setDialogueSheetVisible(true) },
+                            isExtendingScriptForMusic = uiState.isExtendingScriptForMusic,
+                            extendedScriptSuggestionAr = uiState.extendedScriptSuggestionAr,
+                            extendedScriptSuggestionFr = uiState.extendedScriptSuggestionFr,
+                            onExtendScriptForMusic = viewModel::extendScriptForMusicDuration,
+                            onApplyExtendedScript = viewModel::applyExtendedScriptToStudio,
+                            onDismissExtendedScript = viewModel::clearExtendedScriptSuggestion,
+                            stylePresets = uiState.stylePresets,
+                            activeStylePresetId = uiState.activeStylePresetId,
+                            onSaveStylePreset = viewModel::saveVideoStylePreset,
+                            onDeleteStylePreset = viewModel::deleteVideoStylePreset,
+                            onSelectStylePreset = viewModel::markActiveStylePreset,
+                            onOpenSeriesSheet = { viewModel.setSeriesSheetVisible(true) },
                             modifier = Modifier.weight(1f)
                         )
 
@@ -694,6 +720,43 @@ private fun SawtDzAppRoot(
             profile = uiState.creatorProfile,
             onSave = viewModel::saveCreatorProfile,
             onDismiss = { viewModel.setCreatorProfileSheetVisible(false) }
+        )
+    }
+
+    if (uiState.showDialogueSheet) {
+        DialogueReelSheet(
+            voiceA = uiState.dialogueVoiceA,
+            voiceB = uiState.dialogueVoiceB,
+            lines = uiState.dialogueLines,
+            topic = uiState.dialogueTopic,
+            isGeneratingScript = uiState.isGeneratingDialogueScript,
+            isSynthesizing = uiState.isSynthesizingDialogue,
+            synthesisStatus = uiState.dialogueSynthesisStatus,
+            errorMessage = uiState.dialogueError,
+            onDismiss = { viewModel.setDialogueSheetVisible(false) },
+            onSelectVoiceA = viewModel::selectDialogueVoiceA,
+            onSelectVoiceB = viewModel::selectDialogueVoiceB,
+            onTopicChanged = viewModel::onDialogueTopicChanged,
+            onApplyPreset = viewModel::applyDialoguePreset,
+            onGenerateScriptAi = viewModel::generateDialogueScriptAi,
+            onUpdateLineText = viewModel::updateDialogueLineText,
+            onSwapLineSpeaker = viewModel::swapDialogueLineSpeaker,
+            onDeleteLine = viewModel::deleteDialogueLine,
+            onAddLine = viewModel::addDialogueLine,
+            onSynthesizeDialogue = viewModel::synthesizeDialogueReel
+        )
+    }
+
+    if (uiState.showSeriesSheet) {
+        SeriesCreatorSheet(
+            topic = uiState.seriesTopic,
+            episodes = uiState.seriesEpisodes,
+            isGenerating = uiState.isGeneratingSeries,
+            errorMessage = uiState.seriesError,
+            onDismiss = { viewModel.setSeriesSheetVisible(false) },
+            onTopicChanged = viewModel::onSeriesTopicChanged,
+            onGenerateSeries = viewModel::generateThreePartSeries,
+            onLoadEpisodeIntoStudio = viewModel::loadSeriesEpisodeIntoStudio
         )
     }
 }

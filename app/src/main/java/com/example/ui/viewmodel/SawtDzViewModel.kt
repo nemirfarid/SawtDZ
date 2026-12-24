@@ -17,11 +17,13 @@ import com.example.data.audio.LocalAudioDecoder
 import com.example.data.audio.LocalTtsEngine
 import com.example.data.audio.LocalVoiceRecorder
 import com.example.data.audio.M4aAudioEncoder
+import com.example.data.audio.MusicSyncEngine
 import com.example.data.audio.PlaybackState
 import com.example.data.audio.RecordingState
 import com.example.data.audio.ReelCoverExporter
 import com.example.data.audio.ReelVideoRenderer
 import com.example.data.audio.SoundDesignMixer
+import com.example.data.audio.TrendingAudioPick
 import com.example.data.audio.VideoExporter
 import com.example.data.audio.WavAudioUtils
 import com.example.data.local.AppDatabase
@@ -34,6 +36,8 @@ import com.example.data.local.PublishReminderScheduler
 import com.example.data.local.PublishReminderTimeCalculator
 import com.example.data.local.SavedWeeklyPlanState
 import com.example.data.local.ScheduledPublishReminder
+import com.example.data.local.SoundFavoritesStore
+import com.example.data.local.VideoStylePresetStore
 import com.example.data.local.WeeklyPlanStore
 import com.example.data.local.WeeklyStreakCalculator
 import com.example.data.model.AudioClipEntity
@@ -43,6 +47,9 @@ import com.example.data.model.DarijaCatalog
 import com.example.data.model.DarijaVoice
 import com.example.data.model.DeliveryPace
 import com.example.data.model.DialectRegion
+import com.example.data.model.DialogueAudioStitcher
+import com.example.data.model.DialogueLine
+import com.example.data.model.DialogueSpeaker
 import com.example.data.model.ExportFormat
 import com.example.data.model.ExpressPipelineState
 import com.example.data.model.HookAngle
@@ -58,6 +65,7 @@ import com.example.data.model.ReelVideoOptions
 import com.example.data.model.ReelVisualTheme
 import com.example.data.model.SavedHookEntity
 import com.example.data.model.SavedVideoItem
+import com.example.data.model.SeriesEpisode
 import com.example.data.model.SlideTransitionStyle
 import com.example.data.model.SmartViralHook
 import com.example.data.model.SpeechTone
@@ -94,6 +102,8 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
     private val creatorProfileStore = CreatorProfileStore(application.applicationContext)
     private val publishChecklistStore = PublishChecklistStore(application.applicationContext)
     private val weeklyPlanStore = WeeklyPlanStore(application.applicationContext)
+    private val soundFavoritesStore = SoundFavoritesStore(application.applicationContext)
+    private val stylePresetStore = VideoStylePresetStore(application.applicationContext)
     private val repository = AudioClipRepository(
         context = application.applicationContext,
         dao = database.audioClipDao()
@@ -104,6 +114,8 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
     private val initialProfile = creatorProfileStore.load()
     private val initialChecklist = publishChecklistStore.load()
     private val initialWeeklyState = weeklyPlanStore.load()
+    private val initialFavoriteTracks = soundFavoritesStore.loadFavoriteIds()
+    private val initialStylePresets = stylePresetStore.loadAll()
     private val _uiState = MutableStateFlow(
         SawtDzUiState(
             creatorProfile = initialProfile,
@@ -111,7 +123,9 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
             selectedVoice = DarijaCatalog.voiceById(initialProfile.defaultVoiceId),
             selectedReelDuration = initialProfile.defaultDuration,
             weeklyPlan = initialWeeklyState.items,
-            weeklyStreakCount = initialWeeklyState.streakCount
+            weeklyStreakCount = initialWeeklyState.streakCount,
+            favoriteTrackIds = initialFavoriteTracks,
+            stylePresets = initialStylePresets
         )
     )
     val uiState: StateFlow<SawtDzUiState> = _uiState.asStateFlow()
@@ -903,6 +917,324 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
+     * Duplicates a clip with a fresh viral hook AND a contrasting Algerian voice,
+     * synthesizing a ready-to-export Reel clip directly into Video Studio.
+     */
+    fun duplicateWithNewHookAndVoice(clip: AudioClipEntity, currentHookHeadline: String) {
+        if (_uiState.value.isDuplicatingHookVoice || _uiState.value.isRenderingVideo) return
+        val stateSnapshot = _uiState.value
+        val currentVoice = DarijaCatalog.voiceById(clip.voiceId)
+        val alternateVoice = DarijaCatalog.voices.firstOrNull {
+            it.id != currentVoice.id && it.gender != currentVoice.gender
+        } ?: DarijaCatalog.voices.firstOrNull { it.id != currentVoice.id } ?: currentVoice
+
+        val aiHooks = stateSnapshot.aiHooksByClipId[clip.id].orEmpty()
+        val hookPool = (aiHooks + ViralHookLibrary.suggestFor(clip)).distinctBy { it.headlineAr.trim() }
+        val freshHook = hookPool.firstOrNull {
+            it.headlineAr.trim() != currentHookHeadline.trim()
+        } ?: hookPool.firstOrNull()
+
+        val baseBody = clip.darijaArabic.ifBlank { clip.sourceText }.trim()
+        val spokenOpener = freshHook?.spokenOpenerAr?.trim().orEmpty().ifBlank { freshHook?.headlineAr?.trim().orEmpty() }
+        val updatedScript = if (spokenOpener.isNotBlank() && !baseBody.startsWith(spokenOpener)) {
+            "$spokenOpener … $baseBody"
+        } else {
+            baseBody
+        }
+        val dialect = DialectRegion.fromId(clip.dialectId)
+        val tone = SpeechTone.fromId(clip.toneId)
+        val category = ClipCategory.fromId(clip.category)
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDuplicatingHookVoice = true,
+                    toastMessage = "Nouveau hook + voix ${alternateVoice.displayName} en cours…"
+                )
+            }
+            try {
+                val parsedAudio = if (stateSnapshot.engineMode == VoiceEngineMode.AI_CLOUD) {
+                    aiService.synthesizeDarijaSpeech(
+                        textToSpeak = updatedScript,
+                        voice = alternateVoice,
+                        dialect = dialect,
+                        tone = tone,
+                        pace = stateSnapshot.selectedPace
+                    )
+                } else {
+                    localTtsEngine.synthesizeToWav(
+                        text = updatedScript,
+                        voice = alternateVoice,
+                        tone = tone,
+                        pace = stateSnapshot.selectedPace,
+                        preferArabic = updatedScript.any { ch -> ch in '\u0600'..'\u06FF' }
+                    ).first
+                }
+
+                val savedClip = repository.saveGeneratedClip(
+                    title = "${clip.title.take(30)} · ${alternateVoice.displayName}",
+                    sourceText = clip.sourceText,
+                    darijaArabic = updatedScript,
+                    darijaArabizi = clip.darijaArabizi,
+                    voiceId = alternateVoice.id,
+                    dialect = dialect,
+                    tone = tone,
+                    parsedAudio = parsedAudio,
+                    sourceKind = if (stateSnapshot.engineMode == VoiceEngineMode.AI_CLOUD) {
+                        ClipSourceKind.AI_TTS
+                    } else {
+                        ClipSourceKind.LOCAL_TTS
+                    },
+                    category = category
+                )
+                _uiState.update {
+                    it.copy(
+                        isDuplicatingHookVoice = false,
+                        reelSelectedClipId = savedClip.id,
+                        reelTargetClip = savedClip,
+                        generatedVideoFile = null,
+                        pendingVideoHookOverride = freshHook,
+                        activeTab = AppTab.VIDEO,
+                        toastMessage = "Variante créée avec ${alternateVoice.displayName} + nouveau hook !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "duplicateWithNewHookAndVoice failed", e)
+                _uiState.update {
+                    it.copy(
+                        isDuplicatingHookVoice = false,
+                        toastMessage = aiService.friendlyErrorMessage(e)
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- 2-Voice DZ Dialogue Reel Creator ----
+
+    fun setDialogueSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showDialogueSheet = visible, dialogueError = null) }
+    }
+
+    fun selectDialogueVoiceA(voice: DarijaVoice) {
+        _uiState.update { it.copy(dialogueVoiceA = voice) }
+    }
+
+    fun selectDialogueVoiceB(voice: DarijaVoice) {
+        _uiState.update { it.copy(dialogueVoiceB = voice) }
+    }
+
+    fun onDialogueTopicChanged(topic: String) {
+        _uiState.update { it.copy(dialogueTopic = topic, dialogueError = null) }
+    }
+
+    fun applyDialoguePreset(topic: String, lines: List<DialogueLine>) {
+        _uiState.update {
+            it.copy(
+                dialogueTopic = topic,
+                dialogueLines = lines,
+                dialogueError = null
+            )
+        }
+    }
+
+    fun updateDialogueLineText(lineId: String, newTextAr: String) {
+        _uiState.update { state ->
+            state.copy(
+                dialogueLines = state.dialogueLines.map { line ->
+                    if (line.id == lineId) line.copy(textAr = newTextAr) else line
+                }
+            )
+        }
+    }
+
+    fun swapDialogueLineSpeaker(lineId: String) {
+        _uiState.update { state ->
+            state.copy(
+                dialogueLines = state.dialogueLines.map { line ->
+                    if (line.id == lineId) {
+                        line.copy(speaker = if (line.speaker == DialogueSpeaker.A) DialogueSpeaker.B else DialogueSpeaker.A)
+                    } else line
+                }
+            )
+        }
+    }
+
+    fun deleteDialogueLine(lineId: String) {
+        _uiState.update { state ->
+            if (state.dialogueLines.size <= 2) state
+            else state.copy(dialogueLines = state.dialogueLines.filterNot { it.id == lineId })
+        }
+    }
+
+    fun addDialogueLine() {
+        _uiState.update { state ->
+            if (state.dialogueLines.size >= 8) state
+            else {
+                val nextSpeaker = if (state.dialogueLines.lastOrNull()?.speaker == DialogueSpeaker.A) {
+                    DialogueSpeaker.B
+                } else {
+                    DialogueSpeaker.A
+                }
+                val newLine = DialogueLine(
+                    id = "dlg_${System.currentTimeMillis()}",
+                    speaker = nextSpeaker,
+                    textAr = ""
+                )
+                state.copy(dialogueLines = state.dialogueLines + newLine)
+            }
+        }
+    }
+
+    fun generateDialogueScriptAi() {
+        val snapshot = _uiState.value
+        if (snapshot.isGeneratingDialogueScript || snapshot.dialogueTopic.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isGeneratingDialogueScript = true, dialogueError = null)
+            }
+            try {
+                val generated = aiService.generateDialogueScript(
+                    topic = snapshot.dialogueTopic,
+                    dialect = snapshot.selectedDialect,
+                    tone = snapshot.selectedTone,
+                    voiceAName = snapshot.dialogueVoiceA.displayName,
+                    voiceBName = snapshot.dialogueVoiceB.displayName
+                )
+                if (generated.isEmpty()) {
+                    throw IllegalStateException("Aucune réplique générée.")
+                }
+                _uiState.update {
+                    it.copy(
+                        isGeneratingDialogueScript = false,
+                        dialogueLines = generated,
+                        toastMessage = "Script dialogue 2 voix généré (${generated.size} répliques) !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "generateDialogueScriptAi failed", e)
+                _uiState.update {
+                    it.copy(
+                        isGeneratingDialogueScript = false,
+                        dialogueError = aiService.friendlyErrorMessage(e)
+                    )
+                }
+            }
+        }
+    }
+
+    fun synthesizeDialogueReel() {
+        val snapshot = _uiState.value
+        val validLines = snapshot.dialogueLines.filter { it.textAr.isNotBlank() }
+        if (snapshot.isSynthesizingDialogue || validLines.isEmpty()) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSynthesizingDialogue = true,
+                    dialogueError = null,
+                    dialogueSynthesisStatus = "Synthèse de la réplique 1/${validLines.size}…"
+                )
+            }
+            try {
+                val wavSegments = mutableListOf<ByteArray>()
+                validLines.forEachIndexed { idx, line ->
+                    val speakerVoice = if (line.speaker == DialogueSpeaker.A) {
+                        snapshot.dialogueVoiceA
+                    } else {
+                        snapshot.dialogueVoiceB
+                    }
+                    _uiState.update {
+                        it.copy(
+                            dialogueSynthesisStatus = "Voix ${speakerVoice.displayName} (${idx + 1}/${validLines.size})…"
+                        )
+                    }
+                    val parsed = if (snapshot.engineMode == VoiceEngineMode.AI_CLOUD) {
+                        aiService.synthesizeDarijaSpeech(
+                            textToSpeak = line.textAr,
+                            voice = speakerVoice,
+                            dialect = snapshot.selectedDialect,
+                            tone = snapshot.selectedTone,
+                            pace = snapshot.selectedPace
+                        )
+                    } else {
+                        localTtsEngine.synthesizeToWav(
+                            text = line.textAr,
+                            voice = speakerVoice,
+                            tone = snapshot.selectedTone,
+                            pace = snapshot.selectedPace,
+                            preferArabic = line.textAr.any { ch -> ch in '\u0600'..'\u06FF' }
+                        ).first
+                    }
+                    wavSegments.add(parsed.wavBytes)
+                }
+
+                _uiState.update { it.copy(dialogueSynthesisStatus = "Assemblage du dialogue 2 voix…") }
+                val mergedAudio = withContext(Dispatchers.Default) {
+                    DialogueAudioStitcher.mergeDialogueWavTracks(wavSegments, pauseMs = 260L)
+                }
+                val combinedArabic = DialogueAudioStitcher.buildCombinedArabicScript(validLines)
+                val combinedSummary = DialogueAudioStitcher.buildCombinedFrenchSummary(validLines)
+                val clipTitle = "Dialogue ${snapshot.dialogueVoiceA.displayName} × ${snapshot.dialogueVoiceB.displayName}"
+
+                val savedClip = repository.saveGeneratedClip(
+                    title = clipTitle,
+                    sourceText = combinedSummary,
+                    darijaArabic = combinedArabic,
+                    darijaArabizi = "",
+                    voiceId = snapshot.dialogueVoiceA.id,
+                    dialect = snapshot.selectedDialect,
+                    tone = snapshot.selectedTone,
+                    parsedAudio = mergedAudio,
+                    sourceKind = if (snapshot.engineMode == VoiceEngineMode.AI_CLOUD) {
+                        ClipSourceKind.AI_TTS
+                    } else {
+                        ClipSourceKind.LOCAL_TTS
+                    },
+                    category = ClipCategory.REELS
+                )
+
+                val firstHook = ViralHook(
+                    id = "dialogue_hook_${System.currentTimeMillis()}",
+                    triggerLabel = "Dialogue DZ",
+                    headlineAr = validLines.first().textAr.take(46),
+                    subtitleFr = validLines.first().textFr.ifBlank { snapshot.dialogueTopic.take(48) }
+                )
+
+                _uiState.update {
+                    it.copy(
+                        isSynthesizingDialogue = false,
+                        dialogueSynthesisStatus = "",
+                        showDialogueSheet = false,
+                        lastGeneratedClip = savedClip,
+                        reelSelectedClipId = savedClip.id,
+                        reelTargetClip = savedClip,
+                        generatedVideoFile = null,
+                        pendingVideoHookOverride = firstHook,
+                        activeTab = AppTab.VIDEO,
+                        toastMessage = "Dialogue 2 voix prêt dans Studio Vidéo !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "synthesizeDialogueReel failed", e)
+                _uiState.update {
+                    it.copy(
+                        isSynthesizingDialogue = false,
+                        dialogueSynthesisStatus = "",
+                        dialogueError = aiService.friendlyErrorMessage(e)
+                    )
+                }
+            }
+        }
+    }
+
+    /**
      * Real Firebase AI Logic scene generation (3 photorealistic vertical images per clip).
      * Never falls back to mock assets; real errors are surfaced directly to the UI.
      */
@@ -1283,16 +1615,38 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     val parsed = M4aAudioEncoder.extractWavPcm(wavFile.readBytes())
                         ?: throw IllegalStateException("Format audio invalide.")
+                    val offsetMs = options.musicStartOffsetMs.coerceAtLeast(0L)
+                    val syncSummary = if (!options.customMusicUri.isNullOrBlank()) {
+                        MusicSyncEngine.evaluateSync(
+                            voiceDurationMs = clip.durationMs,
+                            musicDurationMs = options.musicDurationMs,
+                            matchVideoToMusic = options.matchVideoToMusic,
+                            trimMusicToVoiceEnd = options.trimMusicToVoiceEnd,
+                            trimMusicTo90s = options.trimMusicTo90s,
+                            musicStartOffsetMs = offsetMs
+                        )
+                    } else null
+                    val effectiveDurationMs = syncSummary?.effectiveVideoDurationMs ?: clip.durationMs
+                    val fadeOutSec = (options.musicFadeOutMs.takeIf { it > 0L } ?: syncSummary?.fadeOutMs ?: 650L) / 1000.0
+                    val maxDecodeSec = maxOf(
+                        90,
+                        ((offsetMs + effectiveDurationMs + 2_000L) / 1000L).toInt()
+                    ).coerceAtMost(240)
                     val customMusicPcm = options.customMusicUri?.takeIf { it.isNotBlank() }?.let { uriStr ->
                         runCatching {
                             LocalAudioDecoder.decodeUriToPcm(
                                 context = getApplication(),
                                 uri = Uri.parse(uriStr),
                                 targetSampleRate = parsed.sampleRate,
-                                targetChannels = parsed.channels
+                                targetChannels = parsed.channels,
+                                maxDurationSeconds = maxDecodeSec
                             )
                         }.getOrNull()
                     }
+                    val targetFrames = if (options.matchVideoToMusic && !options.customMusicUri.isNullOrBlank()) {
+                        ((effectiveDurationMs * parsed.sampleRate.toLong()) / 1000L).toInt().coerceAtLeast(1)
+                    } else -1
+                    val offsetFrames = ((offsetMs * parsed.sampleRate.toLong()) / 1000L).toInt().coerceAtLeast(0)
                     val mixedPcm = SoundDesignMixer.mixIntoPcm(
                         voicePcm = parsed.pcmBytes,
                         sampleRate = parsed.sampleRate,
@@ -1301,7 +1655,10 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                         ambientBed = options.ambientBed,
                         ambientVolume = options.ambientVolume,
                         includeCtaChime = options.showFollowCta,
-                        customMusicPcm = customMusicPcm
+                        customMusicPcm = customMusicPcm,
+                        totalDurationOverrideFrames = targetFrames,
+                        musicFadeOutSeconds = fadeOutSec,
+                        musicStartOffsetFrames = offsetFrames
                     )
                     val mixedWav = WavAudioUtils.wrapPcmAsWav(
                         pcmBytes = mixedPcm,
@@ -1311,10 +1668,10 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     )
                     val out = File(getApplication<Application>().cacheDir, "sawtdz_mix_preview.wav")
                     out.writeBytes(mixedWav)
-                    out
+                    out to effectiveDurationMs
                 }
                 _uiState.update { it.copy(isPreparingMixPreview = false) }
-                player.togglePlay(MIX_PREVIEW_CLIP_ID, previewFile.absolutePath, clip.durationMs)
+                player.togglePlay(MIX_PREVIEW_CLIP_ID, previewFile.first.absolutePath, previewFile.second)
             } catch (e: CancellationException) {
                 _uiState.update { it.copy(isPreparingMixPreview = false) }
                 throw e
@@ -1327,6 +1684,83 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Proposes 1–2 extra Algerian Darija sentences via Gemini when background music
+     * lasts longer than the voice clip, avoiding silent gaps.
+     */
+    fun extendScriptForMusicDuration(clip: AudioClipEntity, extraSeconds: Int) {
+        if (_uiState.value.isExtendingScriptForMusic) return
+        val baseScript = clip.darijaArabic.ifBlank { clip.sourceText }.trim()
+        if (baseScript.isBlank()) {
+            _uiState.update { it.copy(toastMessage = "Aucun texte de référence à allonger.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isExtendingScriptForMusic = true,
+                    extendedScriptSuggestionAr = null,
+                    extendedScriptSuggestionFr = null
+                )
+            }
+            try {
+                val ext = aiService.extendDarijaScript(
+                    existingDarijaAr = baseScript,
+                    extraSeconds = extraSeconds.coerceAtLeast(3),
+                    dialect = DialectRegion.fromId(clip.dialectId),
+                    tone = SpeechTone.fromId(clip.toneId)
+                )
+                _uiState.update {
+                    it.copy(
+                        isExtendingScriptForMusic = false,
+                        extendedScriptSuggestionAr = ext.darijaArabic,
+                        extendedScriptSuggestionFr = ext.darijaArabizi.ifBlank { null },
+                        toastMessage = "Proposition en daridja prête pour remplir les ${extraSeconds}s !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "extendScriptForMusicDuration failed", e)
+                _uiState.update {
+                    it.copy(
+                        isExtendingScriptForMusic = false,
+                        toastMessage = aiService.friendlyErrorMessage(e)
+                    )
+                }
+            }
+        }
+    }
+
+    fun applyExtendedScriptToStudio(clip: AudioClipEntity) {
+        val extraAr = _uiState.value.extendedScriptSuggestionAr?.trim().orEmpty()
+        if (extraAr.isBlank()) return
+        val mergedAr = "${clip.darijaArabic.ifBlank { clip.sourceText }.trim()} … $extraAr"
+        val mergedSource = "${clip.sourceText.trim()} $extraAr".trim()
+        _uiState.update {
+            it.copy(
+                sourceText = mergedSource,
+                darijaArabic = mergedAr,
+                clipTitle = "${clip.title.take(28)} (long)",
+                selectedDialect = DialectRegion.fromId(clip.dialectId),
+                selectedTone = SpeechTone.fromId(clip.toneId),
+                extendedScriptSuggestionAr = null,
+                extendedScriptSuggestionFr = null,
+                activeTab = AppTab.STUDIO,
+                toastMessage = "Texte allongé chargé dans Studio ! Appuyez sur Générer la voix."
+            )
+        }
+    }
+
+    fun clearExtendedScriptSuggestion() {
+        _uiState.update {
+            it.copy(
+                extendedScriptSuggestionAr = null,
+                extendedScriptSuggestionFr = null
+            )
         }
     }
 
@@ -2114,6 +2548,145 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun toggleFavoriteTrack(trackId: String) {
+        val updated = soundFavoritesStore.toggleFavorite(trackId)
+        _uiState.update { it.copy(favoriteTrackIds = updated) }
+    }
+
+    fun togglePreviewLibraryTrack(pick: TrendingAudioPick) {
+        val currentPreview = _uiState.value.previewingTrackId
+        if (currentPreview == pick.id && playbackState.value.activeClipId == TRACK_PREVIEW_CLIP_ID && playbackState.value.isPlaying) {
+            stopTrackPreview()
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(previewingTrackId = pick.id) }
+            try {
+                val previewFile = withContext(Dispatchers.IO) {
+                    val wavBytes = SoundDesignMixer.synthesizePreviewWav(
+                        style = pick.matchingBed,
+                        durationSec = 5.0
+                    )
+                    val out = File(getApplication<Application>().cacheDir, "sawtdz_beat_preview.wav")
+                    out.writeBytes(wavBytes)
+                    out
+                }
+                player.togglePlay(TRACK_PREVIEW_CLIP_ID, previewFile.absolutePath, 5_000L)
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(previewingTrackId = null) }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Beat preview failed", e)
+                _uiState.update {
+                    it.copy(
+                        previewingTrackId = null,
+                        toastMessage = "Impossible d’écouter cet aperçu audio."
+                    )
+                }
+            }
+        }
+    }
+
+    fun stopTrackPreview() {
+        if (playbackState.value.activeClipId == TRACK_PREVIEW_CLIP_ID) {
+            player.stop()
+        }
+        _uiState.update { it.copy(previewingTrackId = null) }
+    }
+
+    // ---- 1-Tap Video Style Presets ----
+
+    fun saveVideoStylePreset(name: String, options: ReelVideoOptions) {
+        val refreshed = stylePresetStore.saveCustom(name = name, options = options)
+        val created = refreshed.firstOrNull { !it.isBuiltIn }
+        _uiState.update {
+            it.copy(
+                stylePresets = refreshed,
+                activeStylePresetId = created?.id,
+                toastMessage = "Preset « ${created?.name ?: name.trim()} » sauvegardé !"
+            )
+        }
+    }
+
+    fun deleteVideoStylePreset(presetId: String) {
+        val refreshed = stylePresetStore.deleteCustom(presetId)
+        _uiState.update { current ->
+            current.copy(
+                stylePresets = refreshed,
+                activeStylePresetId = current.activeStylePresetId?.takeUnless { it == presetId },
+                toastMessage = "Preset supprimé."
+            )
+        }
+    }
+
+    fun markActiveStylePreset(presetId: String?) {
+        _uiState.update { it.copy(activeStylePresetId = presetId) }
+    }
+
+    // ---- 3-Part Cliffhanger Series Creator ----
+
+    fun setSeriesSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showSeriesSheet = visible, seriesError = null) }
+    }
+
+    fun onSeriesTopicChanged(topic: String) {
+        _uiState.update { it.copy(seriesTopic = topic, seriesError = null) }
+    }
+
+    fun generateThreePartSeries() {
+        val snapshot = _uiState.value
+        if (snapshot.isGeneratingSeries || snapshot.seriesTopic.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isGeneratingSeries = true, seriesError = null)
+            }
+            try {
+                val episodes = aiService.generateThreePartSeries(
+                    topic = snapshot.seriesTopic,
+                    dialect = snapshot.selectedDialect,
+                    tone = snapshot.selectedTone
+                )
+                _uiState.update {
+                    it.copy(
+                        isGeneratingSeries = false,
+                        seriesEpisodes = episodes,
+                        toastMessage = "Série 3 épisodes prête !"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "generateThreePartSeries failed", e)
+                _uiState.update {
+                    it.copy(
+                        isGeneratingSeries = false,
+                        seriesError = aiService.friendlyErrorMessage(e)
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadSeriesEpisodeIntoStudio(episode: SeriesEpisode) {
+        val hook = ViralHook(
+            id = "series_p${episode.partNumber}_${System.currentTimeMillis()}",
+            triggerLabel = "Partie ${episode.partNumber}/3",
+            headlineAr = episode.hookHeadlineAr.take(46),
+            subtitleFr = episode.titleFr.take(48)
+        )
+        _uiState.update {
+            it.copy(
+                darijaArabic = episode.scriptAr,
+                sourceText = "${episode.titleFr} — ${episode.summaryFr}",
+                clipTitle = "Partie ${episode.partNumber}/3 · ${episode.titleFr.take(22)}",
+                pendingVideoHookOverride = hook,
+                showSeriesSheet = false,
+                activeTab = AppTab.STUDIO,
+                toastMessage = "Partie ${episode.partNumber}/3 chargée dans Studio !"
+            )
+        }
+    }
+
     override fun onCleared() {
         expressJob?.cancel()
         videoRenderJob?.cancel()
@@ -2126,5 +2699,6 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
     companion object {
         private const val TAG = "SawtDzViewModel"
         const val MIX_PREVIEW_CLIP_ID = -999_001L
+        const val TRACK_PREVIEW_CLIP_ID = -999_002L
     }
 }

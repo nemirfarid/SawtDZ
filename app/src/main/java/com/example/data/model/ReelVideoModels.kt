@@ -61,6 +61,27 @@ enum class SlideTransitionStyle(val id: String, val labelFr: String) {
     }
 }
 
+enum class KaraokeColorStyle(
+    val id: String,
+    val labelFr: String,
+    val pillArgb: Int?,
+    val activeTextArgb: Int?
+) {
+    THEME("theme", "Thème", null, null),
+    HORMOZI_YELLOW("yellow", "Jaune Viral", 0xFFFFE135.toInt(), 0xFF0D0E12.toInt()),
+    NEON_CYAN("neon", "Néon TikTok", 0xFF00F2EA.toInt(), 0xFF081018.toInt()),
+    MINIMAL_WHITE("minimal", "Minimal", 0xFFFFFFFF.toInt(), 0xFF101318.toInt()),
+    DZ_CORAL("coral", "Corail DZ", 0xFFFF5A5F.toInt(), 0xFFFFFFFF.toInt());
+
+    fun resolvedPillArgb(theme: ReelVisualTheme): Int = pillArgb ?: theme.secondaryAccentArgb
+    fun resolvedActiveTextArgb(theme: ReelVisualTheme): Int = activeTextArgb ?: theme.bgTopArgb
+    fun swatchColor(theme: ReelVisualTheme): Color = Color(resolvedPillArgb(theme))
+
+    companion object {
+        fun fromId(id: String): KaraokeColorStyle = entries.firstOrNull { it.id == id } ?: THEME
+    }
+}
+
 enum class CinemaColorGrade(
     val id: String,
     val labelFr: String,
@@ -210,11 +231,17 @@ data class ReelVideoOptions(
     val showHookOverlay: Boolean = false,
     val showFollowCta: Boolean = false,
     val followCtaText: String = "تابعني للمزيد ✨",
+    val enableKineticCta: Boolean = true,
+    val showCommentPrompt: Boolean = false,
+    val commentPromptText: String = "واش رايك؟ جاوب فالتعليقات!",
+    val showSaveBadge: Boolean = false,
+    val enableDoubleTapCue: Boolean = false,
     val subtitleText: String = "",
     val secondaryText: String = "",
     val showArabicSubtitle: Boolean = false,
     val showSecondarySubtitle: Boolean = false,
     val karaokeSubtitles: Boolean = true,
+    val karaokeStyle: KaraokeColorStyle = KaraokeColorStyle.THEME,
     val showWaveform: Boolean = false,
     val showProgressBar: Boolean = false,
     val showHandle: Boolean = false,
@@ -223,6 +250,13 @@ data class ReelVideoOptions(
     val ambientVolume: Float = 0.14f,
     val customMusicUri: String? = null,
     val customMusicTitle: String = "",
+    val matchVideoToMusic: Boolean = false,
+    val musicDurationMs: Long = 0L,
+    val musicStartOffsetMs: Long = 0L,
+    val trimMusicToVoiceEnd: Boolean = false,
+    val trimMusicTo90s: Boolean = false,
+    val musicFadeOutMs: Long = 0L,
+    val beatTimestampsMs: List<Long> = emptyList(),
     val captionPosition: CaptionPosition = CaptionPosition.BOTTOM,
     val handleText: String = "",
     val photoPackId: String = ReelPhotoPack.AUTO.id,
@@ -239,10 +273,11 @@ data class ReelVideoOptions(
     val backgroundImageUris: List<String> = emptyList()
 ) {
     val hasAnyTextOverlay: Boolean
-        get() = showBranding || showHookOverlay || showArabicSubtitle || showSecondarySubtitle || showFollowCta || showHandle
+        get() = showBranding || showHookOverlay || showArabicSubtitle || showSecondarySubtitle ||
+            showFollowCta || showHandle || showCommentPrompt || showSaveBadge
 
     val hasAnyOverlay: Boolean
-        get() = hasAnyTextOverlay || showWaveform || showProgressBar
+        get() = hasAnyTextOverlay || showWaveform || showProgressBar || enableDoubleTapCue
 
     fun withoutOverlays(): ReelVideoOptions = copy(
         showBranding = false,
@@ -250,6 +285,9 @@ data class ReelVideoOptions(
         showArabicSubtitle = false,
         showSecondarySubtitle = false,
         showFollowCta = false,
+        showCommentPrompt = false,
+        showSaveBadge = false,
+        enableDoubleTapCue = false,
         showWaveform = false,
         showProgressBar = false,
         showHandle = false
@@ -261,13 +299,14 @@ data class ReelVideoOptions(
         showArabicSubtitle = true,
         showSecondarySubtitle = secondaryText.isNotBlank(),
         showFollowCta = true,
+        enableKineticCta = true,
         showWaveform = false,
         showProgressBar = true,
         showHandle = handleText.isNotBlank()
     )
 
     /**
-     * Returns up to 6 background photo URIs, seamlessly preserving legacy single-photo options.
+     * Returns up to 30 background photo URIs, seamlessly preserving legacy single-photo options.
      */
     fun resolvedBackgroundUris(): List<String> {
         val multi = backgroundImageUris.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -279,7 +318,7 @@ data class ReelVideoOptions(
     }
 
     companion object {
-        const val MAX_SLIDESHOW_PHOTOS = 6
+        const val MAX_SLIDESHOW_PHOTOS = 30
     }
 }
 
@@ -412,6 +451,58 @@ object SlideshowMath {
                 1.048f - 0.048f * smooth
             }
             else -> 1f
+        }
+    }
+
+    /**
+     * Mid-video comment prompt pill alpha (visible 42%..72% with smooth fade-in/out).
+     */
+    fun commentPromptAlpha(progress: Float, enabled: Boolean): Float {
+        if (!enabled) return 0f
+        val p = progress.coerceIn(0f, 1f)
+        return when {
+            p < 0.42f || p > 0.72f -> 0f
+            p < 0.47f -> (p - 0.42f) / 0.05f
+            p > 0.67f -> (0.72f - p) / 0.05f
+            else -> 1f
+        }
+    }
+
+    /**
+     * Save-for-later bookmark badge alpha (visible 62%..90% with smooth fade-in/out).
+     */
+    fun saveBadgeAlpha(progress: Float, enabled: Boolean): Float {
+        if (!enabled) return 0f
+        val p = progress.coerceIn(0f, 1f)
+        return when {
+            p < 0.62f || p > 0.90f -> 0f
+            p < 0.67f -> (p - 0.62f) / 0.05f
+            p > 0.85f -> (0.90f - p) / 0.05f
+            else -> 1f
+        }
+    }
+
+    /**
+     * Brief subtle double-tap heart burst scale (26%..38%); returns 0f when hidden.
+     */
+    fun doubleTapBurstAlpha(progress: Float, enabled: Boolean): Float {
+        if (!enabled) return 0f
+        val p = progress.coerceIn(0f, 1f)
+        return when {
+            p < 0.26f || p > 0.38f -> 0f
+            p < 0.29f -> (p - 0.26f) / 0.03f
+            p > 0.34f -> (0.38f - p) / 0.04f
+            else -> 1f
+        }
+    }
+
+    fun kineticCtaScale(ctaElapsedMs: Long, enabled: Boolean): Float {
+        if (!enabled) return 1f
+        val t = ctaElapsedMs.coerceAtLeast(0L)
+        return when {
+            t < 240L -> 0.78f + 0.30f * (t / 240f)
+            t < 420L -> 1.08f - 0.08f * ((t - 240L) / 180f)
+            else -> 1.0f + 0.045f * kotlin.math.sin((t - 420L) * 0.011).toFloat()
         }
     }
 
@@ -648,5 +739,46 @@ object ReelSubtitleEngine {
             if (targetWeight < cursorWeight) return index
         }
         return words.lastIndex
+    }
+
+    /**
+     * Returns normalized 0..1 progress inside the currently active word window so
+     * karaoke pop animations punch cleanly on each spoken word onset.
+     */
+    fun activeWordLocalProgress(segment: SubtitleSegment, wordIndex: Int, positionMs: Long): Float {
+        val words = segment.text.split(" ").filter { it.isNotBlank() }
+        if (words.isEmpty() || wordIndex !in words.indices) return 0f
+        if (words.size == 1) {
+            val dur = (segment.endMs - segment.startMs).coerceAtLeast(1L)
+            return ((positionMs - segment.startMs).toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+        }
+        val segDuration = (segment.endMs - segment.startMs).coerceAtLeast(1L).toFloat()
+        val weights = words.map { it.length.coerceAtLeast(2).toFloat() }
+        val totalWeight = weights.sum().coerceAtLeast(1f)
+        val startOffset = weights.take(wordIndex).sum() / totalWeight * segDuration
+        val wordDuration = (weights[wordIndex] / totalWeight * segDuration).coerceAtLeast(60f)
+        val localMs = (positionMs - segment.startMs).toFloat() - startOffset
+        return (localMs / wordDuration).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Snappy CapCut / Hormozi word-pop scale curve: quick punch up to 1.18x on word start,
+     * settling comfortably at 1.05x while highlighted.
+     */
+    fun karaokeWordPopScale(wordLocalProgress: Float): Float {
+        val t = wordLocalProgress.coerceIn(0f, 1f)
+        return when {
+            t < 0.18f -> {
+                val p = t / 0.18f
+                val easeOut = 1f - (1f - p) * (1f - p)
+                0.96f + 0.22f * easeOut
+            }
+            t < 0.42f -> {
+                val p = (t - 0.18f) / 0.24f
+                val smooth = p * p * (3f - 2f * p)
+                1.18f - 0.13f * smooth
+            }
+            else -> 1.05f
+        }
     }
 }

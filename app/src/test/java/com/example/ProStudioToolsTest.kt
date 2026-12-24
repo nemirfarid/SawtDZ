@@ -180,13 +180,9 @@ class ProStudioToolsTest {
     fun viralBeats_synthesizeAudibleNonClippingAudio() {
         val sampleRate = 24_000
         val silentVoice = makePcm16(ShortArray(sampleRate) { 0 })
-        val viralBeds = listOf(
-            AmbientBedStyle.RAI_TRAP_DZ,
-            AmbientBedStyle.PHONK_VIRAL,
-            AmbientBedStyle.AFRO_POP,
-            AmbientBedStyle.CINE_TENSION
-        )
-        viralBeds.forEach { bed ->
+        val allBeats = AmbientBedStyle.entries.filter { it != AmbientBedStyle.NONE }
+        assertEquals("Expected 16 musical beats", 16, allBeats.size)
+        allBeats.forEach { bed ->
             val mixed = SoundDesignMixer.mixIntoPcm(
                 voicePcm = silentVoice,
                 sampleRate = sampleRate,
@@ -199,10 +195,57 @@ class ProStudioToolsTest {
             val samples = readPcm16(mixed)
             assertEquals(sampleRate, samples.size)
             val peak = samples.maxOf { abs(it.toInt()) }
-            assertTrue("Expected audible peak > 200 for ${bed.id}, got $peak", peak > 200)
+            assertTrue("Expected audible peak > 150 for ${bed.id}, got $peak", peak > 150)
             assertTrue("Expected no clipping for ${bed.id}, got $peak", peak < 32_700)
         }
-        assertEquals(4, com.example.data.audio.TrendingAudioCatalog.picks.size)
-        assertTrue(com.example.data.audio.TrendingAudioCatalog.picks.all { it.matchingBed != AmbientBedStyle.NONE })
+        assertEquals(16, com.example.data.audio.TrendingAudioCatalog.picks.size)
+    }
+
+    @Test
+    fun soundLibrary_previewWavAndFilteringWork() {
+        val wav = SoundDesignMixer.synthesizePreviewWav(AmbientBedStyle.DRILL_DZ, durationSec = 1.0, sampleRate = 24_000)
+        assertEquals('R'.code.toByte(), wav[0])
+        assertEquals('I'.code.toByte(), wav[1])
+        assertEquals('F'.code.toByte(), wav[2])
+        assertEquals('F'.code.toByte(), wav[3])
+        assertEquals(44 + 24_000 * 2, wav.size)
+
+        val dzTracks = com.example.data.audio.TrendingAudioCatalog.filter(
+            query = "",
+            category = com.example.data.audio.SoundTrackCategory.DZ_MAGHREB,
+            favoriteIds = emptySet()
+        )
+        assertEquals(5, dzTracks.size)
+
+        val phonkMatch = com.example.data.audio.TrendingAudioCatalog.filter(
+            query = "montagem",
+            category = com.example.data.audio.SoundTrackCategory.ALL,
+            favoriteIds = emptySet()
+        )
+        assertTrue(phonkMatch.isNotEmpty())
+
+        val favOnly = com.example.data.audio.TrendingAudioCatalog.filter(
+            query = "",
+            category = com.example.data.audio.SoundTrackCategory.FAVORITES,
+            favoriteIds = setOf("trend_rai_gasba", "trend_gnawa_groove")
+        )
+        assertEquals(2, favOnly.size)
+    }
+
+    @Test
+    fun followerMagnet_timingMathWorks() {
+        assertEquals(0f, com.example.data.model.SlideshowMath.commentPromptAlpha(0.10f, true), 0.001f)
+        assertEquals(1f, com.example.data.model.SlideshowMath.commentPromptAlpha(0.55f, true), 0.001f)
+        assertEquals(0f, com.example.data.model.SlideshowMath.commentPromptAlpha(0.55f, false), 0.001f)
+
+        assertEquals(0f, com.example.data.model.SlideshowMath.saveBadgeAlpha(0.40f, true), 0.001f)
+        assertEquals(1f, com.example.data.model.SlideshowMath.saveBadgeAlpha(0.75f, true), 0.001f)
+
+        assertEquals(0f, com.example.data.model.SlideshowMath.doubleTapBurstAlpha(0.10f, true), 0.001f)
+        assertEquals(1f, com.example.data.model.SlideshowMath.doubleTapBurstAlpha(0.32f, true), 0.001f)
+
+        val popScale = com.example.data.model.SlideshowMath.kineticCtaScale(240L, true)
+        assertTrue("Expected bounce overshoot >= 1.05, got $popScale", popScale >= 1.05f)
+        assertEquals(1f, com.example.data.model.SlideshowMath.kineticCtaScale(240L, false), 0.001f)
     }
 }

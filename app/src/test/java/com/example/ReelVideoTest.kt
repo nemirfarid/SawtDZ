@@ -335,15 +335,18 @@ class ReelVideoTest {
     }
 
     @Test
-    fun resolvedBackgroundUris_fallsBackToLegacyDedupsAndCapsAtSix() {
+    fun resolvedBackgroundUris_fallsBackToLegacyDedupsAndCapsAtMax() {
         val legacyOnly = ReelVideoOptions(backgroundImageUri = "content://media/1")
         assertEquals(listOf("content://media/1"), legacyOnly.resolvedBackgroundUris())
 
+        val inputUris = (1..(ReelVideoOptions.MAX_SLIDESHOW_PHOTOS + 5)).map { "photo_$it" } + listOf("photo_1", "  ")
         val many = ReelVideoOptions(
             backgroundImageUri = "content://legacy",
-            backgroundImageUris = listOf("a", "b", "a", "c", "d", "e", "f", "g", "  ")
+            backgroundImageUris = inputUris
         )
-        assertEquals(listOf("a", "b", "c", "d", "e", "f"), many.resolvedBackgroundUris())
+        val expected = (1..ReelVideoOptions.MAX_SLIDESHOW_PHOTOS).map { "photo_$it" }
+        assertEquals(30, ReelVideoOptions.MAX_SLIDESHOW_PHOTOS)
+        assertEquals(expected, many.resolvedBackgroundUris())
     }
 
     @Test

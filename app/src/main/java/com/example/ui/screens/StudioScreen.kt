@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -133,6 +134,8 @@ fun StudioScreen(
     onExportClipAs: (AudioClipEntity) -> Unit,
     onCreateVideo: (AudioClipEntity) -> Unit,
     onCopiedNotice: (String) -> Unit,
+    onOpenDialogueSheet: () -> Unit = {},
+    onOpenSeriesSheet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -190,6 +193,36 @@ fun StudioScreen(
                             modifier = Modifier.testTag("preset_chip_${preset.id}")
                         )
                     }
+                }
+                FilledTonalButton(
+                    onClick = onOpenDialogueSheet,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("studio_open_dialogue_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RecordVoiceOver,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Créer un Reel Dialogue · 2 Voix DZ", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onOpenSeriesSheet,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("studio_open_series_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoStories,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Série 3 épisodes (Suspense)", fontWeight = FontWeight.SemiBold)
                 }
             }
 

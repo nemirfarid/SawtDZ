@@ -1,14 +1,18 @@
 package com.example.ui.state
 
 import com.example.data.ai.GeneratedSceneAsset
+import com.example.data.local.BuiltInStylePresets
 import com.example.data.local.CreatorProfile
 import com.example.data.local.PublishChecklistState
+import com.example.data.local.VideoStylePreset
 import com.example.data.model.AudioClipEntity
 import com.example.data.model.ClipCategory
 import com.example.data.model.DarijaCatalog
 import com.example.data.model.DarijaVoice
 import com.example.data.model.DeliveryPace
 import com.example.data.model.DialectRegion
+import com.example.data.model.DialogueLine
+import com.example.data.model.DialoguePresetCatalog
 import com.example.data.model.ExpressPipelineState
 import com.example.data.model.HookAngle
 import com.example.data.model.HookAssistantPhase
@@ -19,6 +23,8 @@ import com.example.data.model.ReelDuration
 import com.example.data.model.ReelFullScriptKit
 import com.example.data.model.SavedHookEntity
 import com.example.data.model.SavedVideoItem
+import com.example.data.model.SeriesEpisode
+import com.example.data.model.SeriesTopicCatalog
 import com.example.data.model.SmartViralHook
 import com.example.data.model.DiscoveredViralTrend
 import com.example.data.model.SpeechTone
@@ -114,6 +120,28 @@ data class SawtDzUiState(
     val generatedCoverFile: File? = null,
     val isGeneratingCarousel: Boolean = false,
     val generatedCarouselFiles: List<File> = emptyList(),
+    val favoriteTrackIds: Set<String> = emptySet(),
+    val previewingTrackId: String? = null,
+    val showDialogueSheet: Boolean = false,
+    val dialogueVoiceA: DarijaVoice = DarijaCatalog.voices.firstOrNull { it.id == "amine" } ?: DarijaCatalog.voices.first(),
+    val dialogueVoiceB: DarijaVoice = DarijaCatalog.voices.firstOrNull { it.id == "amira" } ?: DarijaCatalog.voices.last(),
+    val dialogueTopic: String = DialoguePresetCatalog.presets.first().topicHint,
+    val dialogueLines: List<DialogueLine> = DialoguePresetCatalog.presets.first().starterLines,
+    val isGeneratingDialogueScript: Boolean = false,
+    val isSynthesizingDialogue: Boolean = false,
+    val dialogueSynthesisStatus: String = "",
+    val dialogueError: String? = null,
+    val isDuplicatingHookVoice: Boolean = false,
+    val isExtendingScriptForMusic: Boolean = false,
+    val extendedScriptSuggestionAr: String? = null,
+    val extendedScriptSuggestionFr: String? = null,
+    val stylePresets: List<VideoStylePreset> = BuiltInStylePresets.all,
+    val activeStylePresetId: String? = null,
+    val showSeriesSheet: Boolean = false,
+    val seriesTopic: String = SeriesTopicCatalog.quickTopics.first(),
+    val seriesEpisodes: List<SeriesEpisode> = SeriesTopicCatalog.starterEpisodes,
+    val isGeneratingSeries: Boolean = false,
+    val seriesError: String? = null,
     val savedHooks: List<SavedHookEntity> = emptyList(),
     val pendingVideoHookOverride: ViralHook? = null,
     val lastRecordedClip: AudioClipEntity? = null,

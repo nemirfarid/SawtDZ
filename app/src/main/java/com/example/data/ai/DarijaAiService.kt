@@ -7,6 +7,9 @@ import com.example.data.model.ClipCategory
 import com.example.data.model.DarijaVoice
 import com.example.data.model.DeliveryPace
 import com.example.data.model.DialectRegion
+import com.example.data.model.DialogueLine
+import com.example.data.model.DialogueSpeaker
+import com.example.data.model.SeriesEpisode
 import com.example.data.model.SpeechTone
 import com.example.data.model.ViralHook
 import com.google.firebase.Firebase
@@ -168,6 +171,112 @@ class DarijaAiService {
             modelName = "gemini-3.5-flash-lite",
             generationConfig = adaptationConfig(ThinkingLevel.MINIMAL),
             systemInstruction = adaptationSystemInstruction
+        )
+    }
+
+    private val dialogueSchema = Schema.obj(
+        properties = mapOf(
+            "lines" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "speaker" to Schema.string(description = "Either 'A' or 'B', alternating naturally"),
+                        "textAr" to Schema.string(description = "Short punchy spoken Algerian Darija line in Arabic script with light tashkeel"),
+                        "textFr" to Schema.string(description = "Natural short French translation of the line")
+                    )
+                ),
+                description = "4 to 6 snappy alternating 2-voice Algerian Darija dialogue turns for a viral Reel."
+            )
+        )
+    )
+
+    private fun dialogueConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = dialogueSchema
+        maxOutputTokens = 2048
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val dialogueSystemInstruction = content {
+        text(
+            "You are an elite Algerian TikTok & Reels scriptwriter specializing in viral 2-voice dialogues (debates, client/seller skits, myth-busting Q&A, comedy). " +
+                "Write 4 to 6 ultra-punchy alternating lines between Speaker A and Speaker B in authentic spoken Algerian Darija (Arabic script). " +
+                "Rules:\n" +
+                "- Line 1 (A) MUST be a scroll-stopping question or bold statement (hook).\n" +
+                "- Keep each line short (6–16 words), fast-paced, and natural for voiceover.\n" +
+                "- Final line MUST include a subtle natural follow/comment call-to-action.\n" +
+                "- Output strictly valid JSON matching the schema."
+        )
+    }
+
+    private val primaryDialogueModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = dialogueConfig(ThinkingLevel.LOW),
+            systemInstruction = dialogueSystemInstruction
+        )
+    }
+
+    private val fallbackDialogueModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = dialogueConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = dialogueSystemInstruction
+        )
+    }
+
+    private val seriesSchema = Schema.obj(
+        properties = mapOf(
+            "episodes" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "partNumber" to Schema.integer(description = "1, 2, or 3"),
+                        "titleFr" to Schema.string(description = "Short punchy French episode title"),
+                        "hookHeadlineAr" to Schema.string(description = "Ultra-short 3-6 word Darija opening hook"),
+                        "scriptAr" to Schema.string(description = "Natural 25-40 word spoken Algerian Darija script ending with suspense or follow CTA"),
+                        "summaryFr" to Schema.string(description = "Short 1-sentence French summary"),
+                        "cliffhangerAr" to Schema.string(description = "Short suspenseful Darija ending cue urging viewers to follow for the next part")
+                    )
+                ),
+                description = "EXACTLY 3 connected episodes forming a suspenseful cliffhanger TikTok/Reels series."
+            )
+        )
+    )
+
+    private fun seriesConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = seriesSchema
+        maxOutputTokens = 3072
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val seriesSystemInstruction = content {
+        text(
+            "You are a viral Algerian TikTok & Reels series architect. " +
+                "Create EXACTLY 3 connected episodes in authentic spoken Algerian Darija designed to convert viewers into followers:\n" +
+                "- Part 1: Shocking hook + tension + cliffhanger urging viewers to follow for Part 2.\n" +
+                "- Part 2: Partial payoff + surprising twist + cliffhanger urging viewers to follow for Part 3.\n" +
+                "- Part 3: Big reveal/solution + memorable save/follow CTA.\n" +
+                "Keep every script concise, punchy, and naturally spoken (25–45 words per episode)."
+        )
+    }
+
+    private val primarySeriesModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = seriesConfig(ThinkingLevel.LOW),
+            systemInstruction = seriesSystemInstruction
+        )
+    }
+
+    private val fallbackSeriesModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = seriesConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = seriesSystemInstruction
         )
     }
 
@@ -347,6 +456,161 @@ class DarijaAiService {
             )
         }
         return results
+    }
+
+    suspend fun generateDialogueScript(
+        topic: String,
+        dialect: DialectRegion,
+        tone: SpeechTone,
+        voiceAName: String,
+        voiceBName: String
+    ): List<DialogueLine> {
+        val prompt = buildString {
+            appendLine("Dialect: ${dialect.labelFr} — ${dialect.instructionHint}")
+            appendLine("Tone: ${tone.labelFr} — ${tone.deliveryDirective}")
+            appendLine("Speaker A: $voiceAName")
+            appendLine("Speaker B: $voiceBName")
+            appendLine("Topic / concept:")
+            appendLine(topic.trim().take(500))
+            appendLine()
+            appendLine("Create 4 to 6 snappy alternating Algerian Darija dialogue turns designed to go viral and attract followers.")
+        }
+
+        val jsonString = runWithFallback(
+            primary = primaryDialogueModel,
+            fallback = fallbackDialogueModel
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) buffer.append(delta)
+            }
+            buffer.toString()
+        }
+
+        if (jsonString.isBlank()) {
+            throw IllegalStateException("Aucun dialogue IA reçu.")
+        }
+
+        val root = JSONObject(jsonString)
+        val array = root.optJSONArray("lines") ?: return emptyList()
+        val lines = mutableListOf<DialogueLine>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val textAr = item.optString("textAr").trim()
+            if (textAr.isBlank()) continue
+            val speakerRaw = item.optString("speaker").trim().uppercase()
+            val speaker = if (speakerRaw == "B" || (speakerRaw != "A" && i % 2 == 1)) {
+                DialogueSpeaker.B
+            } else {
+                DialogueSpeaker.A
+            }
+            lines.add(
+                DialogueLine(
+                    id = "dlg_${System.currentTimeMillis()}_$i",
+                    speaker = speaker,
+                    textAr = textAr,
+                    textFr = item.optString("textFr").trim()
+                )
+            )
+        }
+        return lines
+    }
+
+    /**
+     * Proposes 1 to 2 natural extra sentences in Algerian Darija to seamlessly extend
+     * a voiceover script so there is no silent gap when adapting video duration to a longer MP3.
+     */
+    suspend fun extendDarijaScript(
+        existingDarijaAr: String,
+        extraSeconds: Int,
+        dialect: DialectRegion,
+        tone: SpeechTone
+    ): DarijaAdaptation {
+        val sentenceCount = if (extraSeconds >= 10) "2 short natural sentences" else "1 short punchy sentence"
+        val prompt = buildString {
+            appendLine("Dialect: ${dialect.labelFr} — ${dialect.instructionHint}")
+            appendLine("Tone: ${tone.labelFr} — ${tone.deliveryDirective}")
+            appendLine("The current voiceover stops $extraSeconds seconds before the background music ends.")
+            appendLine("Write ONLY $sentenceCount to APPEND smoothly at the end of this Algerian Darija script (do NOT repeat the existing script, no intro, include a subtle follower/comment CTA):")
+            appendLine(existingDarijaAr.trim().take(700))
+        }
+
+        val jsonString = runWithFallback(
+            primary = primaryAdapterModel,
+            fallback = fallbackAdapterModel
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) buffer.append(delta)
+            }
+            buffer.toString()
+        }
+
+        if (jsonString.isBlank()) {
+            throw IllegalStateException("Aucune phrase supplémentaire reçue.")
+        }
+        val json = JSONObject(jsonString)
+        val arabic = json.optString("darijaArabic").trim()
+        if (arabic.isBlank()) {
+            throw IllegalStateException("Impossible d’allonger le texte en daridja.")
+        }
+        return DarijaAdaptation(
+            suggestedTitle = json.optString("suggestedTitle").trim().ifBlank { "Suite Daridja" },
+            darijaArabic = arabic,
+            darijaArabizi = json.optString("darijaArabizi").trim()
+        )
+    }
+
+    suspend fun generateThreePartSeries(
+        topic: String,
+        dialect: DialectRegion,
+        tone: SpeechTone
+    ): List<SeriesEpisode> {
+        val prompt = buildString {
+            appendLine("Dialect: ${dialect.labelFr} — ${dialect.instructionHint}")
+            appendLine("Tone: ${tone.labelFr} — ${tone.deliveryDirective}")
+            appendLine("Series topic:")
+            appendLine(topic.trim().take(400))
+            appendLine()
+            appendLine("Generate EXACTLY 3 connected viral Algerian Darija episodes with suspense cliffhangers.")
+        }
+
+        val jsonString = runWithFallback(
+            primary = primarySeriesModel,
+            fallback = fallbackSeriesModel
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) buffer.append(delta)
+            }
+            buffer.toString()
+        }
+
+        if (jsonString.isBlank()) {
+            throw IllegalStateException("Aucune série IA reçue.")
+        }
+        val root = JSONObject(jsonString)
+        val arr = root.optJSONArray("episodes") ?: return emptyList()
+        val episodes = mutableListOf<SeriesEpisode>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val scriptAr = o.optString("scriptAr").trim()
+            if (scriptAr.isBlank()) continue
+            episodes.add(
+                SeriesEpisode(
+                    partNumber = o.optInt("partNumber", i + 1).coerceIn(1, 3),
+                    titleFr = o.optString("titleFr").trim().ifBlank { "Partie ${i + 1}" },
+                    hookHeadlineAr = o.optString("hookHeadlineAr").trim(),
+                    scriptAr = scriptAr,
+                    summaryFr = o.optString("summaryFr").trim(),
+                    cliffhangerAr = o.optString("cliffhangerAr").trim()
+                )
+            )
+        }
+        return episodes.sortedBy { it.partNumber }.take(3)
     }
 
     fun friendlyErrorMessage(error: Throwable): String {
