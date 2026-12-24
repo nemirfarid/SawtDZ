@@ -294,19 +294,25 @@ object SoundDesignMixer {
         customMusicPcm: ByteArray? = null,
         totalDurationOverrideFrames: Int = -1,
         musicFadeOutSeconds: Double = 0.65,
-        musicStartOffsetFrames: Int = 0
+        musicStartOffsetFrames: Int = 0,
+        normalizeVoice: Boolean = false
     ): ByteArray {
+        val preparedVoice = if (normalizeVoice) {
+            VoiceLoudnessNormalizer.normalizePcm16(voicePcm).first
+        } else {
+            voicePcm
+        }
         val hasCustomMusic = customMusicPcm != null && customMusicPcm.size >= channels.coerceAtLeast(1) * 2
         if (hookSfx == HookSfxType.NONE && ambientBed == AmbientBedStyle.NONE && !hasCustomMusic && !includeCtaChime && totalDurationOverrideFrames <= 0) {
-            return voicePcm
+            return preparedVoice
         }
         val safeChannels = channels.coerceAtLeast(1)
-        val voiceTotalSamples = voicePcm.size / 2
+        val voiceTotalSamples = preparedVoice.size / 2
         val voiceFrames = voiceTotalSamples / safeChannels
-        if (voiceFrames <= 0 || sampleRate <= 0) return voicePcm
+        if (voiceFrames <= 0 || sampleRate <= 0) return preparedVoice
 
         val totalFrames = if (totalDurationOverrideFrames > 0) totalDurationOverrideFrames else voiceFrames
-        val inBuf = ByteBuffer.wrap(voicePcm).order(ByteOrder.LITTLE_ENDIAN)
+        val inBuf = ByteBuffer.wrap(preparedVoice).order(ByteOrder.LITTLE_ENDIAN)
         val outBytes = ByteArray(totalFrames * safeChannels * 2)
         val outBuf = ByteBuffer.wrap(outBytes).order(ByteOrder.LITTLE_ENDIAN)
 

@@ -638,6 +638,14 @@ private fun SawtDzAppRoot(
                             onSaveStylePreset = viewModel::saveVideoStylePreset,
                             onDeleteStylePreset = viewModel::deleteVideoStylePreset,
                             onSelectStylePreset = viewModel::markActiveStylePreset,
+                            projectDrafts = uiState.projectDrafts,
+                            onSaveProjectDraft = viewModel::saveVideoProjectDraft,
+                            onDeleteProjectDraft = viewModel::deleteVideoProjectDraft,
+                            onExportSubtitlesSrt = viewModel::exportSubtitlesSrt,
+                            onExportPlainScriptTxt = viewModel::exportPlainScriptTxt,
+                            silencePreset = uiState.silencePreset,
+                            onSelectSilencePreset = viewModel::selectSilencePreset,
+                            onSaveReelPerformance = viewModel::saveReelPerformanceEntry,
                             onOpenSeriesSheet = { viewModel.setSeriesSheetVisible(true) },
                             modifier = Modifier.weight(1f)
                         )
@@ -665,6 +673,9 @@ private fun SawtDzAppRoot(
                             onRenameClip = viewModel::renameClip,
                             onDeleteClip = viewModel::deleteClip,
                             onGoToStudio = { viewModel.selectTab(AppTab.STUDIO) },
+                            reelPerformanceEntries = uiState.reelPerformanceEntries,
+                            onSaveReelPerformance = viewModel::saveReelPerformanceEntry,
+                            onDeleteReelPerformance = viewModel::deleteReelPerformanceEntry,
                             modifier = Modifier.weight(1f)
                         )
                     }

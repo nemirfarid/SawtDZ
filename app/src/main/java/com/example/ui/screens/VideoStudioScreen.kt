@@ -92,6 +92,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,14 +122,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.audio.AmbientBedStyle
+import com.example.data.audio.AudioTrimmerProcessor
 import com.example.data.audio.HookSfxType
+import com.example.data.audio.LocalVideoClipInspector
 import com.example.data.audio.PlaybackState
+import com.example.data.audio.SilenceAnalysis
+import com.example.data.audio.SilenceCutPreset
 import com.example.data.audio.TrendingAudioCatalog
 import com.example.data.audio.WavAudioUtils
 import com.example.data.local.BuiltInStylePresets
 import com.example.data.local.CreatorProfile
 import com.example.data.local.PublishChecklistState
 import com.example.data.local.PublishReminderPreset
+import com.example.data.local.ReelPerformanceEntry
+import com.example.data.local.VideoProjectDraft
 import com.example.data.local.VideoStylePreset
 import com.example.data.model.AudioClipEntity
 import com.example.data.model.CaptionPosition
@@ -136,8 +143,11 @@ import com.example.data.model.CinemaColorGrade
 import com.example.data.model.ClipSourceKind
 import com.example.data.model.DarijaCatalog
 import com.example.data.model.DialectRegion
+import com.example.data.model.ImportedClipItem
+import com.example.data.model.ImportedClipPlanner
 import com.example.data.model.KaraokeColorStyle
 import com.example.data.model.ReelAspectRatio
+import com.example.data.model.ReelExportQuality
 import com.example.data.model.ReelFullScriptKit
 import com.example.data.ai.GeneratedSceneAsset
 import com.example.data.model.ReelPhotoPack
@@ -164,9 +174,12 @@ import com.example.data.audio.MusicSyncEngine
 import com.example.data.audio.TrendingAudioPick
 import com.example.ui.components.CoverAndCarouselCard
 import com.example.ui.components.FollowerMagnetCard
+import com.example.ui.components.ImportedClipsCard
 import com.example.ui.components.MusicSyncControlsCard
+import com.example.ui.components.ProjectDraftsBar
 import com.example.ui.components.PublicationKitCard
 import com.example.ui.components.PublishChecklistCard
+import com.example.ui.components.ReelPerformanceDialog
 import com.example.ui.components.SafeZoneOverlay
 import com.example.ui.components.SoundLibrarySheet
 import com.example.ui.components.StylePresetsBar
@@ -175,6 +188,7 @@ import com.example.ui.components.ViralScoreAuditCard
 import com.example.ui.components.ViralTrendAdapterCard
 import com.example.ui.theme.CairoArabicFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -273,6 +287,14 @@ fun VideoStudioScreen(
     onSaveStylePreset: (String, ReelVideoOptions) -> Unit = { _, _ -> },
     onDeleteStylePreset: (String) -> Unit = {},
     onSelectStylePreset: (String?) -> Unit = {},
+    projectDrafts: List<VideoProjectDraft> = emptyList(),
+    onSaveProjectDraft: (String, Long, ReelVideoOptions, List<String>) -> Unit = { _, _, _, _ -> },
+    onDeleteProjectDraft: (String) -> Unit = {},
+    onExportSubtitlesSrt: (AudioClipEntity, ReelVideoOptions) -> Unit = { _, _ -> },
+    onExportPlainScriptTxt: (AudioClipEntity, ReelVideoOptions) -> Unit = { _, _ -> },
+    silencePreset: SilenceCutPreset = SilenceCutPreset.TIKTOK,
+    onSelectSilencePreset: (SilenceCutPreset) -> Unit = {},
+    onSaveReelPerformance: (ReelPerformanceEntry) -> Unit = {},
     onOpenSeriesSheet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -531,6 +553,70 @@ fun VideoStudioScreen(
                     ReelPhotoPackCatalog.resolveFor(photoPack, selectedClip)
                 }
 
+                val coroutineScope = rememberCoroutineScope()
+                var importedClips by remember(selectedClip.id) { mutableStateOf<List<ImportedClipItem>>(emptyList()) }
+                var muteImportedClipsAudio by remember(selectedClip.id) { mutableStateOf(true) }
+                var keepBestClipsOnly by remember(selectedClip.id) { mutableStateOf(false) }
+                var enableClipCutTransitions by remember(selectedClip.id) { mutableStateOf(true) }
+                var normalizeVoiceLoudness by remember(selectedClip.id) { mutableStateOf(true) }
+                var exportQuality by remember(selectedClip.id) { mutableStateOf(ReelExportQuality.FAST_720P) }
+                var enableOutroCard by remember(selectedClip.id) { mutableStateOf(false) }
+                var outroTitle by remember(selectedClip.id) { mutableStateOf("تابعني للمزيد !") }
+                var outroSubtitle by remember(selectedClip.id) { mutableStateOf("بارطاجي الفيديو مع صحابك") }
+                var showStatsDialog by remember { mutableStateOf(false) }
+                var silenceAnalysis by remember(selectedClip.id) { mutableStateOf<SilenceAnalysis?>(null) }
+
+                LaunchedEffect(
+                    selectedClip.filePath,
+                    trimStartFraction,
+                    trimEndFraction,
+                    trimRemoveSilences,
+                    silencePreset
+                ) {
+                    if (!trimRemoveSilences) {
+                        silenceAnalysis = null
+                    } else {
+                        silenceAnalysis = withContext(Dispatchers.IO) {
+                            val file = File(selectedClip.filePath)
+                            if (!file.exists()) return@withContext null
+                            AudioTrimmerProcessor.analyzeSilences(
+                                wavBytes = file.readBytes(),
+                                startFraction = trimStartFraction,
+                                endFraction = trimEndFraction,
+                                preset = silencePreset
+                            )
+                        }
+                    }
+                }
+
+                val multiClipPickerLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.PickMultipleVisualMedia(ImportedClipPlanner.MAX_IMPORTED_CLIPS)
+                ) { uris: List<Uri> ->
+                    if (uris.isNotEmpty()) {
+                        coroutineScope.launch {
+                            val existingUris = importedClips.map { it.uriString }.toSet()
+                            val remaining = (ImportedClipPlanner.MAX_IMPORTED_CLIPS - importedClips.size).coerceAtLeast(0)
+                            val newUris = uris.filterNot { it.toString() in existingUris }.take(remaining)
+                            if (newUris.isNotEmpty()) {
+                                val inspected = withContext(Dispatchers.IO) {
+                                    newUris.map { uri ->
+                                        runCatching {
+                                            context.contentResolver.takePersistableUriPermission(
+                                                uri,
+                                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                            )
+                                        }
+                                        LocalVideoClipInspector.inspectUri(context, uri)
+                                    }
+                                }
+                                importedClips = (importedClips + inspected).take(ImportedClipPlanner.MAX_IMPORTED_CLIPS)
+                                onResetGenerated()
+                                onCopiedNotice("${inspected.size} clip(s) importé(s) hors ligne !")
+                            }
+                        }
+                    }
+                }
+
                 val multiPhotoPickerLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.PickMultipleVisualMedia(ReelVideoOptions.MAX_SLIDESHOW_PHOTOS)
                 ) { uris: List<Uri> ->
@@ -616,6 +702,15 @@ fun VideoStudioScreen(
                     backgroundDrawableResIds = if (backgroundImageUris.isEmpty()) bundledResIds else emptyList(),
                     backgroundImageUri = backgroundImageUris.firstOrNull(),
                     backgroundImageUris = backgroundImageUris,
+                    importedClips = importedClips,
+                    muteImportedClipsAudio = muteImportedClipsAudio,
+                    keepBestClipsOnly = keepBestClipsOnly,
+                    normalizeVoiceLoudness = normalizeVoiceLoudness,
+                    enableClipCutTransitions = enableClipCutTransitions,
+                    exportQuality = exportQuality,
+                    enableOutroCard = enableOutroCard,
+                    outroTitle = outroTitle,
+                    outroSubtitle = outroSubtitle,
                     hookSfx = hookSfx,
                     ambientBed = ambientBed,
                     ambientVolume = ambientVolume,
@@ -648,8 +743,40 @@ fun VideoStudioScreen(
                     )
                 }
 
-                val effectivePhotoCount = remember(backgroundImageUris, bundledResIds) {
-                    if (backgroundImageUris.isNotEmpty()) backgroundImageUris.size else bundledResIds.size
+                val voiceoverGuardError = remember(selectedClip.id, selectedClip.filePath, selectedClip.durationMs) {
+                    ImportedClipPlanner.validateVoiceoverPresent(
+                        clip = selectedClip,
+                        fileExists = File(selectedClip.filePath).exists()
+                    )
+                }
+
+                val clipPlacementSummary = remember(
+                    importedClips,
+                    musicSyncSummary.effectiveVideoDurationMs,
+                    subtitleText,
+                    aspectRatio,
+                    keepBestClipsOnly
+                ) {
+                    if (importedClips.isEmpty()) {
+                        null
+                    } else {
+                        ImportedClipPlanner.buildClipPlan(
+                            clips = importedClips,
+                            totalDurationMs = musicSyncSummary.effectiveVideoDurationMs,
+                            scriptText = subtitleText.ifBlank { selectedClip.darijaArabic },
+                            targetWidth = aspectRatio.width,
+                            targetHeight = aspectRatio.height,
+                            keepBestOnly = keepBestClipsOnly
+                        )
+                    }
+                }
+
+                val effectivePhotoCount = remember(backgroundImageUris, bundledResIds, importedClips) {
+                    when {
+                        importedClips.isNotEmpty() -> importedClips.size
+                        backgroundImageUris.isNotEmpty() -> backgroundImageUris.size
+                        else -> bundledResIds.size
+                    }
                 }
                 val viralScoreReport = remember(selectedClip, options, effectivePhotoCount) {
                     ViralScoreEngine.evaluate(selectedClip, options, effectivePhotoCount)
@@ -879,6 +1006,60 @@ fun VideoStudioScreen(
                         onSaveStylePreset(name, options)
                     },
                     onDeletePreset = onDeleteStylePreset
+                )
+
+                // Complete offline project drafts (save & reopen full setup in 1 tap)
+                ProjectDraftsBar(
+                    drafts = projectDrafts,
+                    enabled = !isRendering,
+                    defaultDraftName = selectedClip.title,
+                    onSaveDraft = { name ->
+                        onSaveProjectDraft(name, selectedClip.id, options, galleryImageUris)
+                    },
+                    onRestoreDraft = { draft ->
+                        aspectRatio = draft.aspectRatio
+                        theme = draft.theme
+                        colorGrade = draft.colorGrade
+                        enableFilmGrain = draft.enableFilmGrain
+                        transitionStyle = draft.transitionStyle
+                        photoPack = ReelPhotoPack.fromId(draft.photoPackId)
+                        captionPosition = draft.captionPosition
+                        showHookOverlay = draft.showHookOverlay
+                        showArabic = draft.showArabicSubtitle
+                        showSecondary = draft.showSecondarySubtitle
+                        karaokeSubtitles = draft.karaokeSubtitles
+                        karaokeStyle = draft.karaokeStyle
+                        showProgressBar = draft.showProgressBar
+                        showWaveform = draft.showWaveform
+                        showFollowCta = draft.showFollowCta
+                        enableKineticCta = draft.enableKineticCta
+                        showCommentPrompt = draft.showCommentPrompt
+                        showSaveBadge = draft.showSaveBadge
+                        enableDoubleTapCue = draft.enableDoubleTapCue
+                        if (draft.hookHeadline.isNotBlank()) hookHeadline = draft.hookHeadline
+                        if (draft.hookTriggerLabel.isNotBlank()) hookTriggerLabel = draft.hookTriggerLabel
+                        if (draft.subtitleText.isNotBlank()) subtitleText = draft.subtitleText
+                        secondaryText = draft.secondaryText
+                        customMusicUri = draft.customMusicUri
+                        customMusicTitle = draft.customMusicTitle
+                        musicStartOffsetMs = draft.musicStartOffsetMs
+                        matchVideoToMusic = draft.matchVideoToMusic && !draft.customMusicUri.isNullOrBlank()
+                        ambientBed = draft.ambientBed
+                        ambientVolume = draft.ambientVolume
+                        hookSfx = draft.hookSfx
+                        normalizeVoiceLoudness = draft.normalizeVoiceLoudness
+                        enableClipCutTransitions = draft.enableClipCutTransitions
+                        muteImportedClipsAudio = draft.muteImportedClipsAudio
+                        keepBestClipsOnly = draft.keepBestClipsOnly
+                        galleryImageUris = draft.galleryImageUris
+                        importedClips = draft.importedClips
+                        if (draft.clipId > 0L && clips.any { it.id == draft.clipId }) {
+                            clips.firstOrNull { it.id == draft.clipId }?.let(onSelectClip)
+                        }
+                        onResetGenerated()
+                        onCopiedNotice("Brouillon « ${draft.name} » restauré !")
+                    },
+                    onDeleteDraft = onDeleteProjectDraft
                 )
 
                 // 2a. Collapsible Overlay Controls (Clean Video Mode by default in fast mode)
@@ -1692,6 +1873,54 @@ fun VideoStudioScreen(
                     }
                 }
 
+                // Offline Multi-Clip Importer (MP4, MOV, WEBM + images)
+                ImportedClipsCard(
+                    clips = importedClips,
+                    placementSummary = clipPlacementSummary,
+                    muteOriginalAudio = muteImportedClipsAudio,
+                    keepBestClipsOnly = keepBestClipsOnly,
+                    enableCutTransitions = enableClipCutTransitions,
+                    enabled = !isRendering,
+                    onImportClipsClick = {
+                        multiClipPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                        )
+                    },
+                    onMoveClip = { fromIdx, toIdx ->
+                        importedClips = ImportedClipPlanner.moveItem(importedClips, fromIdx, toIdx)
+                        onResetGenerated()
+                    },
+                    onRemoveClip = { clipId ->
+                        importedClips = importedClips.filterNot { it.id == clipId }
+                        onResetGenerated()
+                    },
+                    onUpdateClipWatermark = { clipId, corner, zoom ->
+                        importedClips = importedClips.map { item ->
+                            if (item.id == clipId) {
+                                item.copy(watermarkCorner = corner, watermarkZoom = zoom)
+                            } else item
+                        }
+                        onResetGenerated()
+                    },
+                    onToggleMuteOriginalAudio = { muted ->
+                        muteImportedClipsAudio = muted
+                        onResetGenerated()
+                    },
+                    onToggleKeepBestClipsOnly = { keepBest ->
+                        keepBestClipsOnly = keepBest
+                        onResetGenerated()
+                    },
+                    onToggleCutTransitions = { enabledCut ->
+                        enableClipCutTransitions = enabledCut
+                        onResetGenerated()
+                    },
+                    onClearAllClips = {
+                        importedClips = emptyList()
+                        keepBestClipsOnly = false
+                        onResetGenerated()
+                    }
+                )
+
                 // 4. Optional Text Fields Card (only shown when text overlays are turned on)
                 AnimatedVisibility(visible = showHookOverlay || showArabic || showSecondary || showHandle) {
                     Surface(
@@ -2014,7 +2243,10 @@ fun VideoStudioScreen(
                         trimStartFraction = 0f
                         trimEndFraction = 1f
                         trimRemoveSilences = false
-                    }
+                    },
+                    silencePreset = silencePreset,
+                    silenceAnalysis = silenceAnalysis,
+                    onSelectSilencePreset = onSelectSilencePreset
                 )
 
                 // 4c. Collapsible Sound Design (Hook SFX + Ambient Music Bed with auto-ducking)
@@ -2031,6 +2263,33 @@ fun VideoStudioScreen(
                     },
                     testTag = "video_sound_design_card"
                 ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Normaliser la voix off (TikTok / Reels)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Volume fort et équilibré sans saturation (-14 LUFS)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = normalizeVoiceLoudness,
+                                onCheckedChange = {
+                                    normalizeVoiceLoudness = it
+                                    onResetGenerated()
+                                },
+                                enabled = !isRendering,
+                                modifier = Modifier.testTag("video_normalize_voice_switch")
+                            )
+                        }
 
                         FilledTonalButton(
                             onClick = { onTogglePreviewMix(selectedClip, options) },
@@ -2544,7 +2803,7 @@ fun VideoStudioScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "MP4 ${aspectRatio.width}×${aspectRatio.height} · ${WavAudioUtils.formatFileSize(generatedVideoFile.length())}",
+                                        text = "MP4 ${exportQuality.outputWidth(aspectRatio)}×${exportQuality.outputHeight(aspectRatio)} · ${WavAudioUtils.formatFileSize(generatedVideoFile.length())}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -2642,11 +2901,134 @@ fun VideoStudioScreen(
                                     maxLines = 1
                                 )
                             }
+                            OutlinedButton(
+                                onClick = { showStatsDialog = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("video_studio_log_stats_button")
+                            ) {
+                                Text("Suivre les stats de ce Reel", maxLines = 1)
+                            }
                         }
                     }
                 } else {
+                    if (voiceoverGuardError != null) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("video_voiceover_guard_banner")
+                        ) {
+                            Text(
+                                text = voiceoverGuardError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                    // 720p / 1080p HD Export Quality + 2s Animated Outro Card
+                    val totalEstimatedMs = (musicSyncSummary?.effectiveVideoDurationMs ?: selectedClip.durationMs) +
+                        if (enableOutroCard) 2_000L else 0L
+                    val estimatedBytes = exportQuality.estimatedFileSizeBytes(
+                        durationMs = totalEstimatedMs,
+                        hasStereoMusic = customMusicUri != null || ambientBed != AmbientBedStyle.NONE
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Qualité d’export MP4",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Text(
+                                    text = "~${WavAudioUtils.formatFileSize(estimatedBytes)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ReelExportQuality.entries.forEach { q ->
+                                    FilterChip(
+                                        selected = exportQuality == q,
+                                        onClick = {
+                                            exportQuality = q
+                                            onResetGenerated()
+                                        },
+                                        label = {
+                                            Text(
+                                                "${q.labelFr} (${q.outputWidth(aspectRatio)}×${q.outputHeight(aspectRatio)})",
+                                                maxLines = 1
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("video_quality_${q.id}")
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Écran de fin animé (+2 s)",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        text = "Ajoute une carte Abonne-toi avec votre @pseudo",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = enableOutroCard,
+                                    onCheckedChange = {
+                                        enableOutroCard = it
+                                        onResetGenerated()
+                                    },
+                                    modifier = Modifier.testTag("video_outro_card_switch")
+                                )
+                            }
+                            if (enableOutroCard) {
+                                OutlinedTextField(
+                                    value = outroTitle,
+                                    onValueChange = { outroTitle = it },
+                                    label = { Text("Titre de fin") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = outroSubtitle,
+                                    onValueChange = { outroSubtitle = it },
+                                    label = { Text("Sous-titre / appel à l’action") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
                     Button(
                         onClick = { onGenerateVideo(selectedClip, options) },
+                        enabled = voiceoverGuardError == null,
                         contentPadding = PaddingValues(vertical = 14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2655,7 +3037,10 @@ fun VideoStudioScreen(
                     ) {
                         Icon(Icons.Rounded.MovieCreation, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Générer MP4 30 fps (${aspectRatio.labelFr})")
+                        Text(
+                            if (voiceoverGuardError != null) "Voix off requise pour exporter"
+                            else "Générer MP4 ${exportQuality.shortLabel} (${aspectRatio.labelFr})"
+                        )
                     }
                     OutlinedButton(
                         onClick = { onDuplicateWithNewHookAndVoice(selectedClip, options.hookHeadline) },
@@ -2680,6 +3065,44 @@ fun VideoStudioScreen(
                             maxLines = 1
                         )
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onExportSubtitlesSrt(selectedClip, options) },
+                            enabled = !isRendering,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("video_export_srt_button")
+                        ) {
+                            Text("Exporter .SRT", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { onExportPlainScriptTxt(selectedClip, options) },
+                            enabled = !isRendering,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("video_export_txt_button")
+                        ) {
+                            Text("Exporter texte", maxLines = 1)
+                        }
+                    }
+                }
+
+                if (showStatsDialog) {
+                    ReelPerformanceDialog(
+                        initial = null,
+                        prefillTitle = selectedClip.title,
+                        prefillHook = hookHeadline,
+                        onDismiss = { showStatsDialog = false },
+                        onConfirm = { entry ->
+                            onSaveReelPerformance(entry)
+                            showStatsDialog = false
+                        }
+                    )
                 }
 
                 // Publication Kit IA (Caption, DZ Hashtags, Title & Peak Hour)

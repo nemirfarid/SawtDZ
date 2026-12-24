@@ -1,9 +1,12 @@
 package com.example.ui.state
 
 import com.example.data.ai.GeneratedSceneAsset
+import com.example.data.audio.SilenceCutPreset
 import com.example.data.local.BuiltInStylePresets
 import com.example.data.local.CreatorProfile
 import com.example.data.local.PublishChecklistState
+import com.example.data.local.ReelPerformanceEntry
+import com.example.data.local.VideoProjectDraft
 import com.example.data.local.VideoStylePreset
 import com.example.data.model.AudioClipEntity
 import com.example.data.model.ClipCategory
@@ -137,6 +140,9 @@ data class SawtDzUiState(
     val extendedScriptSuggestionFr: String? = null,
     val stylePresets: List<VideoStylePreset> = BuiltInStylePresets.all,
     val activeStylePresetId: String? = null,
+    val projectDrafts: List<VideoProjectDraft> = emptyList(),
+    val reelPerformanceEntries: List<ReelPerformanceEntry> = emptyList(),
+    val silencePreset: SilenceCutPreset = SilenceCutPreset.TIKTOK,
     val showSeriesSheet: Boolean = false,
     val seriesTopic: String = SeriesTopicCatalog.quickTopics.first(),
     val seriesEpisodes: List<SeriesEpisode> = SeriesTopicCatalog.starterEpisodes,

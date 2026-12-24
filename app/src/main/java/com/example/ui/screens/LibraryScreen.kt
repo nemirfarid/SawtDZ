@@ -73,7 +73,9 @@ import com.example.data.model.ClipSourceKind
 import com.example.data.model.DarijaCatalog
 import com.example.data.model.DialectRegion
 import com.example.data.model.SpeechTone
+import com.example.data.local.ReelPerformanceEntry
 import com.example.ui.components.InteractiveWaveform
+import com.example.ui.components.ReelPerformanceCard
 import com.example.ui.theme.DarijaPreviewStyle
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -103,11 +105,15 @@ fun LibraryScreen(
     onRenameClip: (AudioClipEntity, String) -> Unit,
     onDeleteClip: (AudioClipEntity) -> Unit,
     onGoToStudio: () -> Unit,
+    reelPerformanceEntries: List<ReelPerformanceEntry> = emptyList(),
+    onSaveReelPerformance: (ReelPerformanceEntry) -> Unit = {},
+    onDeleteReelPerformance: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var clipToRename by remember { mutableStateOf<AudioClipEntity?>(null) }
     var clipToDelete by remember { mutableStateOf<AudioClipEntity?>(null) }
     var clipToMove by remember { mutableStateOf<AudioClipEntity?>(null) }
+    var statsExpanded by remember { mutableStateOf(false) }
 
     val favoriteCount = remember(clips) { clips.count { it.isFavorite } }
     val categoryCounts = remember(clips) {
@@ -338,6 +344,15 @@ fun LibraryScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
+                    item(key = "reel_performance_journal") {
+                        ReelPerformanceCard(
+                            entries = reelPerformanceEntries,
+                            expanded = statsExpanded,
+                            onToggleExpanded = { statsExpanded = !statsExpanded },
+                            onSaveEntry = onSaveReelPerformance,
+                            onDeleteEntry = onDeleteReelPerformance
+                        )
+                    }
                     items(filteredClips, key = { it.id }) { clip ->
                         LibraryClipCard(
                             clip = clip,

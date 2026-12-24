@@ -30,12 +30,17 @@ import com.example.data.model.AudioClipEntity
 import com.example.data.model.CaptionPosition
 import com.example.data.model.DarijaCatalog
 import com.example.data.model.DialectRegion
+import com.example.data.model.ImportedClipItem
+import com.example.data.model.ImportedClipKind
+import com.example.data.model.ImportedClipPlanner
 import com.example.data.model.KenBurnsTransform
+import com.example.data.model.PlannedClipSlot
 import com.example.data.model.ReelPhotoPack
 import com.example.data.model.ReelPhotoPackCatalog
 import com.example.data.model.ReelSubtitleEngine
 import com.example.data.model.ReelVideoOptions
 import com.example.data.model.SlideshowMath
+import com.example.data.model.WatermarkCorner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -138,12 +143,18 @@ object ReelVideoRenderer {
         onProgress: (Float) -> Unit
     ): File = withContext(Dispatchers.IO) {
         val wavFile = File(clip.filePath)
-        if (!wavFile.exists()) {
-            throw IllegalStateException("Fichier audio introuvable pour générer la vidéo.")
+        val voiceError = ImportedClipPlanner.validateVoiceoverPresent(clip, wavFile.exists())
+        if (voiceError != null) {
+            throw IllegalStateException(voiceError)
         }
 
-        val width = options.aspectRatio.width
-        val height = options.aspectRatio.height
+        val logicalWidth = options.aspectRatio.width
+        val logicalHeight = options.aspectRatio.height
+        val width = options.exportQuality.outputWidth(options.aspectRatio)
+        val height = options.exportQuality.outputHeight(options.aspectRatio)
+        val uiScale = width.toFloat() / logicalWidth.toFloat()
+        val videoBitrate = options.exportQuality.videoBitrate
+
         val voiceDurationMs = clip.durationMs.coerceAtLeast(1000L)
         val syncSummary = if (!options.customMusicUri.isNullOrBlank()) {
             MusicSyncEngine.evaluateSync(
@@ -155,7 +166,11 @@ object ReelVideoRenderer {
                 musicStartOffsetMs = options.musicStartOffsetMs
             )
         } else null
-        val durationMs = syncSummary?.effectiveVideoDurationMs ?: voiceDurationMs
+        val contentDurationMs = syncSummary?.effectiveVideoDurationMs ?: voiceDurationMs
+        val outroDurationMs = if (options.enableOutroCard) {
+            options.outroDurationMs.coerceIn(1_200L, 4_000L)
+        } else 0L
+        val durationMs = contentDurationMs + outroDurationMs
         val fadeOutSec = (options.musicFadeOutMs.takeIf { it > 0L } ?: syncSummary?.fadeOutMs ?: 650L) / 1000.0
         val totalFrames = max(FPS, ((durationMs * FPS) / 1000L).toInt())
 
@@ -177,7 +192,7 @@ object ReelVideoRenderer {
 
         val videoFormat = MediaFormat.createVideoFormat(VIDEO_MIME, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, encoderChoice.colorFormat)
-            setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BITRATE)
+            setInteger(MediaFormat.KEY_BIT_RATE, videoBitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
@@ -231,24 +246,58 @@ object ReelVideoRenderer {
         val slideCache = SlideBitmapCache(loaders = slideSources, maxCached = 6)
         val rawBeats = options.beatTimestampsMs.ifEmpty { detectedBeats }
         val effectiveBeats = MusicSyncEngine.shiftBeatsForOffset(rawBeats, options.musicStartOffsetMs)
-        val shotPlan = if (options.matchVideoToMusic && !options.customMusicUri.isNullOrBlank() && slideCache.size > 0) {
+        val shotPlan = if (options.matchVideoToMusic && !options.customMusicUri.isNullOrBlank() && (slideCache.size > 0 || options.importedClips.isNotEmpty())) {
             MusicSyncEngine.buildShotPlan(
-                totalDurationMs = durationMs,
-                imageCount = slideCache.size,
+                totalDurationMs = contentDurationMs,
+                imageCount = maxOf(slideCache.size, options.importedClips.size),
                 beatTimestampsMs = effectiveBeats
             )
         } else {
             emptyList()
         }
+        val importedClips = options.importedClips
+        val clipSlots: List<PlannedClipSlot> = if (importedClips.isNotEmpty()) {
+            val customBounds = if (shotPlan.isNotEmpty()) shotPlan.map { it.startMs to it.endMs } else null
+            ImportedClipPlanner.buildClipPlan(
+                clips = importedClips,
+                totalDurationMs = contentDurationMs,
+                scriptText = options.subtitleText.ifBlank { clip.darijaArabic },
+                targetWidth = logicalWidth,
+                targetHeight = logicalHeight,
+                keepBestOnly = options.keepBestClipsOnly,
+                customShotBoundsMs = customBounds
+            ).slots
+        } else {
+            emptyList()
+        }
+        val videoClipCache = if (importedClips.any { it.kind == ImportedClipKind.VIDEO }) {
+            VideoClipFrameCache(context, width, height)
+        } else {
+            null
+        }
+        val importedImageCache = if (importedClips.any { it.kind == ImportedClipKind.IMAGE }) {
+            SlideBitmapCache(
+                loaders = importedClips.map { item ->
+                    if (item.kind == ImportedClipKind.IMAGE) {
+                        { loadCenterCropPhoto(context, item.uriString, overscanW, overscanH) }
+                    } else {
+                        { null }
+                    }
+                },
+                maxCached = 5
+            )
+        } else {
+            null
+        }
         val bgBitmap = createBackgroundBitmap(
             context = context,
             clip = clip,
             options = options,
-            width = width,
-            height = height,
+            width = logicalWidth,
+            height = logicalHeight,
             arabicTypeface = arabicTypeface,
             latinTypeface = latinTypeface,
-            transparentBaseForSlideshow = slideCache.size > 0
+            transparentBaseForSlideshow = slideCache.size > 0 || importedClips.isNotEmpty()
         )
         val frameBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val frameCanvas = Canvas(frameBitmap)
@@ -271,7 +320,7 @@ object ReelVideoRenderer {
             }
         }
         val vignetteBitmap = if (options.vignetteIntensity > 0.02f) {
-            createVignetteBitmap(width, height, options.vignetteIntensity.coerceIn(0f, 0.6f))
+            createVignetteBitmap(logicalWidth, logicalHeight, options.vignetteIntensity.coerceIn(0f, 0.6f))
         } else {
             null
         }
@@ -418,39 +467,105 @@ object ReelVideoRenderer {
                     ReelSubtitleEngine.activeSegmentAt(secondarySegments, positionMs)?.text.orEmpty()
                 } else ""
 
-                drawReelFrame(
-                    canvas = frameCanvas,
-                    bgBitmap = bgBitmap,
-                    slideCache = slideCache,
-                    shotPlan = shotPlan,
-                    slidePaint = slidePaint,
-                    frameIndex = frameIdx,
-                    grainPaint = if (grainPaints.isNotEmpty()) grainPaints[frameIdx % grainPaints.size] else null,
-                    vignetteBitmap = vignetteBitmap,
-                    width = width,
-                    height = height,
-                    progress = progress,
-                    positionMs = positionMs,
-                    durationMs = durationMs,
-                    bars = bars,
-                    options = options,
-                    activeArabic = activeArabicSegment?.text.orEmpty(),
-                    activeWordIndex = activeWordIdx,
-                    activeWordPopScale = activeWordPopScale,
-                    activeSecondary = activeSecondaryText,
-                    barPaint = barPaint,
-                    ringPaint = ringPaint,
-                    progressPaint = progressPaint,
-                    cardPaint = cardPaint,
-                    borderPaint = borderPaint,
-                    arabicPaint = arabicPaint,
-                    secondaryPaint = secondaryPaint,
-                    timerPaint = timerPaint,
-                    hookBurstPaint = hookBurstPaint,
-                    hookCompactPaint = hookCompactPaint,
-                    hookTagPaint = hookTagPaint,
-                    ctaPaint = ctaPaint
-                )
+                val inOutroWindow = options.enableOutroCard && positionMs >= contentDurationMs
+                val contentProgress = if (contentDurationMs > 0L) {
+                    (positionMs.coerceAtMost(contentDurationMs).toFloat() / contentDurationMs.toFloat()).coerceIn(0f, 1f)
+                } else progress
+
+                frameCanvas.save()
+                if (uiScale != 1f) {
+                    frameCanvas.scale(uiScale, uiScale)
+                }
+                if (inOutroWindow) {
+                    drawReelFrame(
+                        canvas = frameCanvas,
+                        bgBitmap = bgBitmap,
+                        slideCache = slideCache,
+                        shotPlan = shotPlan,
+                        importedClips = importedClips,
+                        clipSlots = clipSlots,
+                        videoClipCache = videoClipCache,
+                        importedImageCache = importedImageCache,
+                        slidePaint = slidePaint,
+                        frameIndex = frameIdx,
+                        grainPaint = if (grainPaints.isNotEmpty()) grainPaints[frameIdx % grainPaints.size] else null,
+                        vignetteBitmap = vignetteBitmap,
+                        width = logicalWidth,
+                        height = logicalHeight,
+                        progress = 1f,
+                        positionMs = contentDurationMs,
+                        durationMs = contentDurationMs,
+                        bars = bars,
+                        options = options,
+                        activeArabic = "",
+                        activeWordIndex = -1,
+                        activeWordPopScale = 1f,
+                        activeSecondary = "",
+                        barPaint = barPaint,
+                        ringPaint = ringPaint,
+                        progressPaint = progressPaint,
+                        cardPaint = cardPaint,
+                        borderPaint = borderPaint,
+                        arabicPaint = arabicPaint,
+                        secondaryPaint = secondaryPaint,
+                        timerPaint = timerPaint,
+                        hookBurstPaint = hookBurstPaint,
+                        hookCompactPaint = hookCompactPaint,
+                        hookTagPaint = hookTagPaint,
+                        ctaPaint = ctaPaint
+                    )
+                    drawOutroCardOverlay(
+                        canvas = frameCanvas,
+                        width = logicalWidth,
+                        height = logicalHeight,
+                        elapsedMs = (positionMs - contentDurationMs).coerceAtLeast(0L),
+                        totalOutroMs = outroDurationMs,
+                        options = options,
+                        arabicPaint = arabicPaint,
+                        secondaryPaint = secondaryPaint,
+                        ctaPaint = ctaPaint,
+                        grainPaint = if (grainPaints.isNotEmpty()) grainPaints[frameIdx % grainPaints.size] else null
+                    )
+                } else {
+                    drawReelFrame(
+                        canvas = frameCanvas,
+                        bgBitmap = bgBitmap,
+                        slideCache = slideCache,
+                        shotPlan = shotPlan,
+                        importedClips = importedClips,
+                        clipSlots = clipSlots,
+                        videoClipCache = videoClipCache,
+                        importedImageCache = importedImageCache,
+                        slidePaint = slidePaint,
+                        frameIndex = frameIdx,
+                        grainPaint = if (grainPaints.isNotEmpty()) grainPaints[frameIdx % grainPaints.size] else null,
+                        vignetteBitmap = vignetteBitmap,
+                        width = logicalWidth,
+                        height = logicalHeight,
+                        progress = contentProgress,
+                        positionMs = positionMs,
+                        durationMs = contentDurationMs,
+                        bars = bars,
+                        options = options,
+                        activeArabic = activeArabicSegment?.text.orEmpty(),
+                        activeWordIndex = activeWordIdx,
+                        activeWordPopScale = activeWordPopScale,
+                        activeSecondary = activeSecondaryText,
+                        barPaint = barPaint,
+                        ringPaint = ringPaint,
+                        progressPaint = progressPaint,
+                        cardPaint = cardPaint,
+                        borderPaint = borderPaint,
+                        arabicPaint = arabicPaint,
+                        secondaryPaint = secondaryPaint,
+                        timerPaint = timerPaint,
+                        hookBurstPaint = hookBurstPaint,
+                        hookCompactPaint = hookCompactPaint,
+                        hookTagPaint = hookTagPaint,
+                        ctaPaint = ctaPaint
+                    )
+                }
+                frameCanvas.restore()
 
                 frameBitmap.getPixels(argbPixels, 0, width, 0, 0, width, height)
                 argbToYuv420(
@@ -516,6 +631,8 @@ object ReelVideoRenderer {
             }
             runCatching { muxer?.release() }
             slideCache.recycleAll()
+            importedImageCache?.recycleAll()
+            videoClipCache?.releaseAll()
             grainBitmaps.forEach { runCatching { it.recycle() } }
             runCatching { vignetteBitmap?.recycle() }
             bgBitmap.recycle()
@@ -604,7 +721,8 @@ object ReelVideoRenderer {
             customMusicPcm = customMusicPcm,
             totalDurationOverrideFrames = targetFrames,
             musicFadeOutSeconds = musicFadeOutSeconds,
-            musicStartOffsetFrames = offsetFrames
+            musicStartOffsetFrames = offsetFrames,
+            normalizeVoice = options.normalizeVoiceLoudness
         )
         val sampleRate = parsed.sampleRate
         val channels = parsed.channels
@@ -893,6 +1011,10 @@ object ReelVideoRenderer {
         bgBitmap: Bitmap,
         slideCache: SlideBitmapCache,
         shotPlan: List<ShotSegment> = emptyList(),
+        importedClips: List<ImportedClipItem> = emptyList(),
+        clipSlots: List<PlannedClipSlot> = emptyList(),
+        videoClipCache: VideoClipFrameCache? = null,
+        importedImageCache: SlideBitmapCache? = null,
         slidePaint: Paint,
         frameIndex: Int,
         grainPaint: Paint?,
@@ -923,7 +1045,60 @@ object ReelVideoRenderer {
     ) {
         val isVertical = height > width
         val theme = options.theme
-        if (slideCache.size > 0) {
+        val activeSlot = if (clipSlots.isNotEmpty()) ImportedClipPlanner.slotAt(clipSlots, positionMs) else null
+        var drewImportedClip = false
+        if (activeSlot != null && activeSlot.clipIndex != null && activeSlot.clipIndex in importedClips.indices) {
+            val item = importedClips[activeSlot.clipIndex]
+            val localMs = (positionMs - activeSlot.startMs).coerceAtLeast(0L)
+            val slotProgress = (localMs.toFloat() / activeSlot.durationMs.toFloat()).coerceIn(0f, 1f)
+            val hookPunch = SlideshowMath.hookPunchScale(
+                positionMs = positionMs,
+                hookDurationMs = options.hookDurationMs,
+                enabled = options.enableHookZoomPunch
+            )
+            canvas.drawColor(theme.bgTopArgb)
+            val bmp = when (item.kind) {
+                ImportedClipKind.VIDEO -> {
+                    val srcTimeMs = if (item.durationMs > 0L) {
+                        (localMs * activeSlot.playbackSpeed).toLong().coerceIn(0L, (item.durationMs - 1L).coerceAtLeast(0L))
+                    } else {
+                        (localMs * activeSlot.playbackSpeed).toLong()
+                    }
+                    videoClipCache?.frameAt(item.uriString, srcTimeMs)
+                }
+                ImportedClipKind.IMAGE -> importedImageCache?.get(activeSlot.clipIndex)
+            }
+            if (bmp != null) {
+                val baseTransform = if (item.kind == ImportedClipKind.IMAGE) {
+                    SlideshowMath.kenBurnsTransform(activeSlot.slotIndex, slotProgress)
+                } else {
+                    KenBurnsTransform(scale = 1f, panXFraction = 0f, panYFraction = 0f)
+                }
+                val cutTransition = ImportedClipPlanner.cutTransitionAt(
+                    localSlotMs = localMs,
+                    slotIndex = activeSlot.slotIndex,
+                    enabled = options.enableClipCutTransitions
+                )
+                drawClipWithCropAndWatermarkZoom(
+                    canvas = canvas,
+                    bitmap = bmp,
+                    width = width,
+                    height = height,
+                    baseTransform = baseTransform,
+                    cropScale = activeSlot.cropScaleFor916 * hookPunch,
+                    watermarkCorner = activeSlot.watermarkCorner,
+                    watermarkZoom = activeSlot.watermarkZoom,
+                    paint = slidePaint,
+                    alpha = (cutTransition.fadeInAlpha * 255f).toInt()
+                )
+                if (cutTransition.whiteFlashAlpha > 0.01f) {
+                    val flashAlpha = (cutTransition.whiteFlashAlpha * 255f).toInt().coerceIn(0, 90)
+                    canvas.drawColor(Color.argb(flashAlpha, 255, 255, 255))
+                }
+                drewImportedClip = true
+            }
+        }
+        if (!drewImportedClip && slideCache.size > 0) {
             canvas.drawColor(theme.bgTopArgb)
             val state = if (shotPlan.isNotEmpty()) {
                 MusicSyncEngine.shotStateAt(shotPlan, positionMs)
@@ -1369,6 +1544,167 @@ object ReelVideoRenderer {
         }
     }
 
+    /**
+     * Draws a sleek animated 2-second end-screen CTA card after the voice/video ends,
+     * with themed gradient backdrop, glowing follow emblem, spring title, subtitle & handle.
+     */
+    private fun drawOutroCardOverlay(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        elapsedMs: Long,
+        totalOutroMs: Long,
+        options: ReelVideoOptions,
+        arabicPaint: TextPaint,
+        secondaryPaint: TextPaint,
+        ctaPaint: TextPaint,
+        grainPaint: Paint?
+    ) {
+        val theme = options.theme
+        val anim = SlideshowMath.outroAnimationState(elapsedMs, totalOutroMs)
+        val alphaByte = (anim.alpha * 255f).toInt().coerceIn(0, 255)
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                intArrayOf(theme.bgTopArgb, theme.bgMidArgb, theme.bgBottomArgb),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            alpha = alphaByte
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                width * 0.5f, height * 0.42f, width * 0.58f,
+                intArrayOf(
+                    Color.argb((alphaByte * 0.36f).toInt(), Color.red(theme.accentArgb), Color.green(theme.accentArgb), Color.blue(theme.accentArgb)),
+                    Color.TRANSPARENT
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glowPaint)
+        if (grainPaint != null) {
+            val prev = grainPaint.alpha
+            grainPaint.alpha = (prev * anim.alpha).toInt().coerceIn(0, 72)
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), grainPaint)
+            grainPaint.alpha = prev
+        }
+
+        val cx = width / 2f
+        val cy = height * 0.46f
+        canvas.save()
+        canvas.scale(anim.scale, anim.scale, cx, cy)
+
+        // Pulsing circular brand emblem
+        val badgeRadius = 64f
+        val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 5f
+            color = Color.argb(
+                (alphaByte * 0.65f).toInt(),
+                Color.red(theme.secondaryAccentArgb),
+                Color.green(theme.secondaryAccentArgb),
+                Color.blue(theme.secondaryAccentArgb)
+            )
+        }
+        canvas.drawCircle(cx, cy - 120f, badgeRadius + 14f * anim.pulse, haloPaint)
+
+        val emblemFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(
+                alphaByte,
+                Color.red(theme.accentArgb),
+                Color.green(theme.accentArgb),
+                Color.blue(theme.accentArgb)
+            )
+        }
+        canvas.drawCircle(cx, cy - 120f, badgeRadius, emblemFill)
+
+        val plusPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(alphaByte, 255, 255, 255)
+            textSize = 68f
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("+", cx, cy - 96f, plusPaint)
+
+        // Main CTA title
+        val title = options.outroTitle.trim().ifBlank { "تابعني للمزيد !" }
+        val maxW = (width - 112f).toInt().coerceAtLeast(180)
+        val savedTitleAlpha = arabicPaint.alpha
+        val savedTitleColor = arabicPaint.color
+        arabicPaint.color = theme.textArgb
+        arabicPaint.alpha = alphaByte
+        val titleLayout = StaticLayout.Builder.obtain(title, 0, title.length, arabicPaint, maxW)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(false)
+            .setMaxLines(2)
+            .build()
+        canvas.save()
+        canvas.translate((width - maxW) / 2f, cy - 16f)
+        titleLayout.draw(canvas)
+        canvas.restore()
+        arabicPaint.color = savedTitleColor
+        arabicPaint.alpha = savedTitleAlpha
+
+        // Subtitle
+        val subtitle = options.outroSubtitle.trim()
+        val subtitleTop = cy - 16f + titleLayout.height + 24f
+        if (subtitle.isNotEmpty()) {
+            val savedSubAlpha = secondaryPaint.alpha
+            val savedSubColor = secondaryPaint.color
+            secondaryPaint.color = theme.mutedTextArgb
+            secondaryPaint.alpha = alphaByte
+            val subLayout = StaticLayout.Builder.obtain(subtitle, 0, subtitle.length, secondaryPaint, maxW)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setIncludePad(false)
+                .setMaxLines(2)
+                .build()
+            canvas.save()
+            canvas.translate((width - maxW) / 2f, subtitleTop)
+            subLayout.draw(canvas)
+            canvas.restore()
+            secondaryPaint.color = savedSubColor
+            secondaryPaint.alpha = savedSubAlpha
+        }
+
+        // Handle pill
+        val handle = options.handleText.trim().ifBlank { "@SawtDZ" }
+        val handleTop = subtitleTop + 94f
+        val pillW = (ctaPaint.measureText(handle) + 72f).coerceIn(180f, width - 160f)
+        val pillH = 62f
+        val pillRect = RectF(cx - pillW / 2f, handleTop, cx + pillW / 2f, handleTop + pillH)
+        canvas.save()
+        canvas.scale(anim.pulse, anim.pulse, pillRect.centerX(), pillRect.centerY())
+        val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(
+                alphaByte,
+                Color.red(theme.secondaryAccentArgb),
+                Color.green(theme.secondaryAccentArgb),
+                Color.blue(theme.secondaryAccentArgb)
+            )
+        }
+        canvas.drawRoundRect(pillRect, pillH / 2f, pillH / 2f, pillBg)
+        val handleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(
+                alphaByte,
+                Color.red(theme.bgTopArgb),
+                Color.green(theme.bgTopArgb),
+                Color.blue(theme.bgTopArgb)
+            )
+            textSize = 28f
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(handle, cx, pillRect.centerY() + 10f, handleTextPaint)
+        canvas.restore()
+
+        canvas.restore()
+    }
+
     private data class KaraokeWord(val text: String, val globalIndex: Int, val width: Float)
 
     private fun wrapKaraokeLines(
@@ -1540,6 +1876,36 @@ object ReelVideoRenderer {
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         return bmp
+    }
+
+    private fun drawClipWithCropAndWatermarkZoom(
+        canvas: Canvas,
+        bitmap: Bitmap,
+        width: Int,
+        height: Int,
+        baseTransform: KenBurnsTransform,
+        cropScale: Float,
+        watermarkCorner: WatermarkCorner,
+        watermarkZoom: Float,
+        paint: Paint,
+        alpha: Int = 255
+    ) {
+        val totalScale = baseTransform.scale * cropScale * watermarkZoom
+        val drawW = width * totalScale
+        val drawH = height * totalScale
+        val anchorX = if (watermarkCorner != WatermarkCorner.NONE) watermarkCorner.pivotX else 0.5f
+        val anchorY = if (watermarkCorner != WatermarkCorner.NONE) watermarkCorner.pivotY else 0.5f
+        val maxPanX = (drawW - width) / 2f
+        val maxPanY = (drawH - height) / 2f
+        val panX = (baseTransform.panXFraction * width).coerceIn(-maxPanX, maxPanX)
+        val panY = (baseTransform.panYFraction * height).coerceIn(-maxPanY, maxPanY)
+        val left = (width - drawW) * anchorX + panX * (if (watermarkCorner == WatermarkCorner.NONE) 1f else 0.25f)
+        val top = (height - drawH) * anchorY + panY * (if (watermarkCorner == WatermarkCorner.NONE) 1f else 0.25f)
+        val clampedLeft = left.coerceIn(width - drawW, 0f)
+        val clampedTop = top.coerceIn(height - drawH, 0f)
+        paint.alpha = alpha.coerceIn(0, 255)
+        canvas.drawBitmap(bitmap, null, RectF(clampedLeft, clampedTop, clampedLeft + drawW, clampedTop + drawH), paint)
+        paint.alpha = 255
     }
 
     /**

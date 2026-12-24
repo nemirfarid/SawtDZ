@@ -21,7 +21,9 @@ import com.example.data.audio.MusicSyncEngine
 import com.example.data.audio.PlaybackState
 import com.example.data.audio.RecordingState
 import com.example.data.audio.ReelCoverExporter
+import com.example.data.audio.ReelSubtitleExporter
 import com.example.data.audio.ReelVideoRenderer
+import com.example.data.audio.SilenceCutPreset
 import com.example.data.audio.SoundDesignMixer
 import com.example.data.audio.TrendingAudioPick
 import com.example.data.audio.VideoExporter
@@ -34,9 +36,13 @@ import com.example.data.local.PublishChecklistStore
 import com.example.data.local.PublishReminderPreset
 import com.example.data.local.PublishReminderScheduler
 import com.example.data.local.PublishReminderTimeCalculator
+import com.example.data.local.ReelPerformanceEntry
+import com.example.data.local.ReelPerformanceStore
 import com.example.data.local.SavedWeeklyPlanState
 import com.example.data.local.ScheduledPublishReminder
 import com.example.data.local.SoundFavoritesStore
+import com.example.data.local.VideoProjectDraft
+import com.example.data.local.VideoProjectDraftStore
 import com.example.data.local.VideoStylePresetStore
 import com.example.data.local.WeeklyPlanStore
 import com.example.data.local.WeeklyStreakCalculator
@@ -56,6 +62,7 @@ import com.example.data.model.HookAngle
 import com.example.data.model.HookAssistantPhase
 import com.example.data.model.HookGoal
 import com.example.data.model.HookPlatform
+import com.example.data.model.ImportedClipPlanner
 import com.example.data.model.ReelAspectRatio
 import com.example.data.model.ReelDuration
 import com.example.data.model.ReelFullScriptKit
@@ -104,6 +111,8 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
     private val weeklyPlanStore = WeeklyPlanStore(application.applicationContext)
     private val soundFavoritesStore = SoundFavoritesStore(application.applicationContext)
     private val stylePresetStore = VideoStylePresetStore(application.applicationContext)
+    private val projectDraftStore = VideoProjectDraftStore(application.applicationContext)
+    private val reelPerformanceStore = ReelPerformanceStore(application.applicationContext)
     private val repository = AudioClipRepository(
         context = application.applicationContext,
         dao = database.audioClipDao()
@@ -116,6 +125,8 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
     private val initialWeeklyState = weeklyPlanStore.load()
     private val initialFavoriteTracks = soundFavoritesStore.loadFavoriteIds()
     private val initialStylePresets = stylePresetStore.loadAll()
+    private val initialProjectDrafts = projectDraftStore.loadAll()
+    private val initialReelPerformance = reelPerformanceStore.loadEntries()
     private val _uiState = MutableStateFlow(
         SawtDzUiState(
             creatorProfile = initialProfile,
@@ -125,7 +136,9 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
             weeklyPlan = initialWeeklyState.items,
             weeklyStreakCount = initialWeeklyState.streakCount,
             favoriteTrackIds = initialFavoriteTracks,
-            stylePresets = initialStylePresets
+            stylePresets = initialStylePresets,
+            projectDrafts = initialProjectDrafts,
+            reelPerformanceEntries = initialReelPerformance
         )
     )
     val uiState: StateFlow<SawtDzUiState> = _uiState.asStateFlow()
@@ -823,6 +836,14 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
 
     fun generateReelVideo(clip: AudioClipEntity, options: ReelVideoOptions) {
         if (_uiState.value.isRenderingVideo) return
+        val voiceError = ImportedClipPlanner.validateVoiceoverPresent(
+            clip = clip,
+            fileExists = File(clip.filePath).exists()
+        )
+        if (voiceError != null) {
+            _uiState.update { it.copy(videoError = voiceError, toastMessage = voiceError) }
+            return
+        }
         player.stop()
 
         videoRenderJob = viewModelScope.launch {
@@ -1658,7 +1679,8 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                         customMusicPcm = customMusicPcm,
                         totalDurationOverrideFrames = targetFrames,
                         musicFadeOutSeconds = fadeOutSec,
-                        musicStartOffsetFrames = offsetFrames
+                        musicStartOffsetFrames = offsetFrames,
+                        normalizeVoice = options.normalizeVoiceLoudness
                     )
                     val mixedWav = WavAudioUtils.wrapPcmAsWav(
                         pcmBytes = mixedPcm,
@@ -2230,6 +2252,7 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _uiState.update { it.copy(isTrimmingAudio = true) }
             try {
+                val preset = _uiState.value.silencePreset
                 val result = withContext(Dispatchers.IO) {
                     val file = File(clip.filePath)
                     if (!file.exists()) return@withContext null
@@ -2237,7 +2260,10 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                         wavBytes = file.readBytes(),
                         startFraction = startFraction,
                         endFraction = endFraction,
-                        removeSilences = removeSilences
+                        removeSilences = removeSilences,
+                        silenceThresholdDb = preset.thresholdDb,
+                        minSilenceMs = preset.minSilenceMs,
+                        keepPaddingMs = preset.keepPaddingMs
                     )
                 }
                 if (result == null) {
@@ -2621,6 +2647,86 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
 
     fun markActiveStylePreset(presetId: String?) {
         _uiState.update { it.copy(activeStylePresetId = presetId) }
+    }
+
+    // ---- Complete Video Project Drafts ----
+
+    fun saveVideoProjectDraft(
+        name: String,
+        clipId: Long,
+        options: ReelVideoOptions,
+        galleryImageUris: List<String>
+    ) {
+        val draft = VideoProjectDraft.fromOptions(
+            id = "draft_${System.currentTimeMillis()}",
+            name = name,
+            clipId = clipId,
+            options = options,
+            galleryImageUris = galleryImageUris
+        )
+        val refreshed = projectDraftStore.saveDraft(draft)
+        _uiState.update {
+            it.copy(
+                projectDrafts = refreshed,
+                toastMessage = "Brouillon « ${draft.name} » sauvegardé hors ligne !"
+            )
+        }
+    }
+
+    fun deleteVideoProjectDraft(draftId: String) {
+        val refreshed = projectDraftStore.deleteDraft(draftId)
+        _uiState.update {
+            it.copy(
+                projectDrafts = refreshed,
+                toastMessage = "Brouillon supprimé."
+            )
+        }
+    }
+
+    // ---- Silence Cut Sensitivity & Published Reel Performance Journal ----
+
+    fun selectSilencePreset(preset: SilenceCutPreset) {
+        _uiState.update { it.copy(silencePreset = preset) }
+    }
+
+    fun saveReelPerformanceEntry(entry: ReelPerformanceEntry) {
+        val refreshed = reelPerformanceStore.upsertEntry(entry)
+        _uiState.update {
+            it.copy(
+                reelPerformanceEntries = refreshed,
+                toastMessage = "Stats du Reel enregistrées !"
+            )
+        }
+    }
+
+    fun deleteReelPerformanceEntry(entryId: String) {
+        val refreshed = reelPerformanceStore.deleteEntry(entryId)
+        _uiState.update {
+            it.copy(
+                reelPerformanceEntries = refreshed,
+                toastMessage = "Entrée supprimée du journal."
+            )
+        }
+    }
+
+    // ---- Subtitles (.SRT) & Plain Script (.TXT) Export ----
+
+    fun exportSubtitlesSrt(clip: AudioClipEntity, options: ReelVideoOptions) {
+        val res = ReelSubtitleExporter.exportAndShareSrt(getApplication(), clip, options)
+        val msg = when (res) {
+            is ExportResult.Success -> "Sous-titres ${res.message} prêts à partager !"
+            is ExportResult.Error -> res.message
+        }
+        _uiState.update { it.copy(toastMessage = msg) }
+    }
+
+    fun exportPlainScriptTxt(clip: AudioClipEntity, options: ReelVideoOptions) {
+        val res = ReelSubtitleExporter.exportAndSharePlainText(getApplication(), clip, options)
+        val msg = when (res) {
+            is ExportResult.Success -> "Texte ${res.message} prêt à partager !"
+            is ExportResult.Error -> res.message
+        }
+        _uiState.update { it.copy(toastMessage = msg) }
     }
 
     // ---- 3-Part Cliffhanger Series Creator ----

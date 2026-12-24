@@ -32,6 +32,57 @@ enum class ReelAspectRatio(
     )
 }
 
+enum class ReelExportQuality(
+    val id: String,
+    val labelFr: String,
+    val shortLabel: String,
+    val widthScale: Float,
+    val videoBitrate: Int
+) {
+    FAST_720P(
+        id = "720p",
+        labelFr = "720p Rapide",
+        shortLabel = "720p",
+        widthScale = 1.0f,
+        videoBitrate = 3_800_000
+    ),
+    HD_1080P(
+        id = "1080p",
+        labelFr = "1080p HD",
+        shortLabel = "1080p",
+        widthScale = 1.5f,
+        videoBitrate = 7_200_000
+    );
+
+    fun outputWidth(aspect: ReelAspectRatio): Int {
+        val raw = (aspect.width * widthScale).toInt()
+        return if (raw % 2 == 0) raw else raw + 1
+    }
+
+    fun outputHeight(aspect: ReelAspectRatio): Int {
+        val raw = (aspect.height * widthScale).toInt()
+        return if (raw % 2 == 0) raw else raw + 1
+    }
+
+    fun estimatedFileSizeBytes(durationMs: Long, hasStereoMusic: Boolean): Long {
+        val sec = (durationMs.coerceAtLeast(1_000L)) / 1000.0
+        val audioBitrate = if (hasStereoMusic) 128_000 else 64_000
+        // Average VBR encoding is ~0.78x nominal target bitrate + MP4 container overhead
+        val totalBitsPerSec = videoBitrate * 0.78 + audioBitrate
+        return ((totalBitsPerSec * sec) / 8.0 + 96_000.0).toLong().coerceAtLeast(120_000L)
+    }
+
+    companion object {
+        fun fromId(id: String): ReelExportQuality = entries.firstOrNull { it.id == id } ?: FAST_720P
+    }
+}
+
+data class OutroAnimationState(
+    val alpha: Float,
+    val scale: Float,
+    val pulse: Float
+)
+
 enum class CaptionPosition(val id: String, val labelFr: String) {
     TOP("top", "Haut"),
     CENTER("center", "Centre"),
@@ -270,7 +321,17 @@ data class ReelVideoOptions(
     val variantTag: String? = null,
     val backgroundDrawableResIds: List<Int> = emptyList(),
     val backgroundImageUri: String? = null,
-    val backgroundImageUris: List<String> = emptyList()
+    val backgroundImageUris: List<String> = emptyList(),
+    val importedClips: List<ImportedClipItem> = emptyList(),
+    val muteImportedClipsAudio: Boolean = true,
+    val keepBestClipsOnly: Boolean = false,
+    val normalizeVoiceLoudness: Boolean = true,
+    val enableClipCutTransitions: Boolean = true,
+    val exportQuality: ReelExportQuality = ReelExportQuality.FAST_720P,
+    val enableOutroCard: Boolean = false,
+    val outroTitle: String = "تابعني للمزيد !",
+    val outroSubtitle: String = "بارطاجي الفيديو مع صحابك",
+    val outroDurationMs: Long = 2_000L
 ) {
     val hasAnyTextOverlay: Boolean
         get() = showBranding || showHookOverlay || showArabicSubtitle || showSecondarySubtitle ||
@@ -504,6 +565,28 @@ object SlideshowMath {
             t < 420L -> 1.08f - 0.08f * ((t - 240L) / 180f)
             else -> 1.0f + 0.045f * kotlin.math.sin((t - 420L) * 0.011).toFloat()
         }
+    }
+
+    /**
+     * Smooth fade-in, spring pop-in, and gentle pulse for the 2-second animated outro card.
+     */
+    fun outroAnimationState(elapsedMs: Long, totalOutroMs: Long = 2_000L): OutroAnimationState {
+        val safeTotal = totalOutroMs.coerceAtLeast(500L)
+        val t = elapsedMs.coerceIn(0L, safeTotal)
+        val alpha = (t.toFloat() / 320f).coerceIn(0f, 1f)
+        val scale = when {
+            t < 260L -> {
+                val p = t.toFloat() / 260f
+                0.86f + 0.19f * (1f - (1f - p) * (1f - p))
+            }
+            t < 480L -> {
+                val p = (t - 260L).toFloat() / 220f
+                1.05f - 0.05f * p
+            }
+            else -> 1f
+        }
+        val pulse = 1f + 0.045f * kotlin.math.sin((t.toDouble() / 180.0)).toFloat()
+        return OutroAnimationState(alpha = alpha, scale = scale, pulse = pulse)
     }
 
     /**

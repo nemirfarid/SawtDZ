@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RangeSlider
@@ -34,6 +35,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.audio.SilenceAnalysis
+import com.example.data.audio.SilenceCutPreset
 import com.example.data.audio.WavAudioUtils
 import com.example.data.model.AudioClipEntity
 
@@ -51,7 +54,10 @@ fun AudioTrimEditorCard(
     onToggleRemoveSilences: (Boolean) -> Unit,
     onApplyTrim: () -> Unit,
     onResetTrim: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    silencePreset: SilenceCutPreset = SilenceCutPreset.TIKTOK,
+    silenceAnalysis: SilenceAnalysis? = null,
+    onSelectSilencePreset: (SilenceCutPreset) -> Unit = {}
 ) {
     val bars = remember(clip.waveformCsv) { WavAudioUtils.parseWaveform(clip.waveformCsv) }
     val safeDuration = clip.durationMs.coerceAtLeast(1000L)
@@ -176,6 +182,35 @@ fun AudioTrimEditorCard(
                 enabled = enabled && !isProcessing,
                 modifier = Modifier.testTag("video_remove_silences_switch")
             )
+        }
+
+        if (removeSilences) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SilenceCutPreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = silencePreset == preset,
+                        onClick = { onSelectSilencePreset(preset) },
+                        enabled = enabled && !isProcessing,
+                        label = { Text(preset.labelFr, maxLines = 1) },
+                        modifier = Modifier.testTag("video_silence_preset_${preset.id}")
+                    )
+                }
+            }
+            if (silenceAnalysis != null) {
+                val secSaved = silenceAnalysis.estimatedRemovedMs / 1000f
+                Text(
+                    text = if (silenceAnalysis.pauseCount > 0 && silenceAnalysis.estimatedRemovedMs >= 150L) {
+                        "${silenceAnalysis.pauseCount} pause${if (silenceAnalysis.pauseCount > 1) "s" else ""} détectée${if (silenceAnalysis.pauseCount > 1) "s" else ""} · ~${"%.1f".format(secSaved)} s gagnées"
+                    } else {
+                        "Voix déjà fluide : aucune longue pause à couper"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
 
         Row(
