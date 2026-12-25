@@ -146,9 +146,12 @@ import com.example.data.model.DialectRegion
 import com.example.data.model.ImportedClipItem
 import com.example.data.model.ImportedClipPlanner
 import com.example.data.model.KaraokeColorStyle
+import com.example.data.model.PendingReelMediaDraft
 import com.example.data.model.ReelAspectRatio
 import com.example.data.model.ReelExportQuality
 import com.example.data.model.ReelFullScriptKit
+import com.example.data.model.ReelMediaMode
+import com.example.data.model.ReelMediaWorkflow
 import com.example.data.ai.GeneratedSceneAsset
 import com.example.data.model.ReelPhotoPack
 import com.example.data.model.ReelPhotoPackCatalog
@@ -184,6 +187,10 @@ import com.example.ui.components.SafeZoneOverlay
 import com.example.ui.components.SoundLibrarySheet
 import com.example.ui.components.StylePresetsBar
 import com.example.ui.components.VideoPreviewDialog
+import com.example.ui.components.VideoStep1PhotosCard
+import com.example.ui.components.VideoStep2MusicCard
+import com.example.ui.components.VideoStep3VoiceMissingCard
+import com.example.ui.components.VideoWorkflowHeaderCard
 import com.example.ui.components.ViralScoreAuditCard
 import com.example.ui.components.ViralTrendAdapterCard
 import com.example.ui.theme.CairoArabicFamily
@@ -296,6 +303,8 @@ fun VideoStudioScreen(
     onSelectSilencePreset: (SilenceCutPreset) -> Unit = {},
     onSaveReelPerformance: (ReelPerformanceEntry) -> Unit = {},
     onOpenSeriesSheet: () -> Unit = {},
+    pendingReelMedia: PendingReelMediaDraft = PendingReelMediaDraft(),
+    onUpdatePendingReelMedia: ((PendingReelMediaDraft) -> PendingReelMediaDraft) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -370,8 +379,467 @@ fun VideoStudioScreen(
                 }
             }
 
+            // Hoisted Step 1 (Photos OR Video Clips) & Step 2 (MP3) state so users
+            // can prepare media + music BEFORE generating/recording the Daridja voiceover.
+            val coroutineScope = rememberCoroutineScope()
+            val mediaMode = pendingReelMedia.mediaMode
+            val galleryImageUris = pendingReelMedia.galleryImageUris
+            val importedClips = pendingReelMedia.importedClips
+            val customMusicUri = pendingReelMedia.customMusicUri
+            val customMusicTitle = pendingReelMedia.customMusicTitle
+            val customMusicDurationMs = pendingReelMedia.customMusicDurationMs
+            val musicStartOffsetMs = pendingReelMedia.musicStartOffsetMs
+            val matchVideoToMusic = pendingReelMedia.matchVideoToMusic
+            val trimMusicToVoiceEnd = pendingReelMedia.trimMusicToVoiceEnd
+            val trimMusicTo90s = pendingReelMedia.trimMusicTo90s
+            val detectedBeatMs = pendingReelMedia.detectedBeatMs
+            val muteImportedClipsAudio = pendingReelMedia.muteImportedClipsAudio
+            val keepBestClipsOnly = pendingReelMedia.keepBestClipsOnly
+            val enableClipCutTransitions = pendingReelMedia.enableClipCutTransitions
+            val photoPack = pendingReelMedia.photoPackId?.let { ReelPhotoPack.fromId(it) }
+                ?: creatorProfile.defaultPhotoPack
+
+            var aspectRatio by remember(selectedClip?.id, creatorProfile.defaultAspectRatioId) {
+                mutableStateOf(creatorProfile.defaultAspectRatio)
+            }
+            var transitionStyle by remember(selectedClip?.id, creatorProfile.defaultTransitionStyleId) {
+                mutableStateOf(creatorProfile.defaultTransitionStyle)
+            }
+            var isAnalyzingBeats by remember { mutableStateOf(false) }
+
+            val aiScenes = selectedClip?.let { generatedSceneUrisByClipId[it.id].orEmpty() }.orEmpty()
+            val effectiveMedia = remember(mediaMode, galleryImageUris, aiScenes, importedClips) {
+                ReelMediaWorkflow.resolveEffectiveMedia(
+                    mode = mediaMode,
+                    galleryImageUris = galleryImageUris,
+                    aiSceneUris = aiScenes.map { it.uriString },
+                    importedClips = importedClips
+                )
+            }
+            val backgroundImageUris = effectiveMedia.backgroundImageUris
+            val activeImportedClips = effectiveMedia.importedClips
+            val bundledResIds = remember(photoPack, selectedClip?.id, selectedClip?.category) {
+                ReelPhotoPackCatalog.resolveFor(photoPack, selectedClip)
+            }
+
+            // Read exact duration + run native PCM onset beat detection off main thread whenever MP3 changes
+            LaunchedEffect(customMusicUri) {
+                val uriStr = customMusicUri
+                if (uriStr.isNullOrBlank()) {
+                    onUpdatePendingReelMedia {
+                        it.copy(
+                            customMusicDurationMs = 0L,
+                            musicStartOffsetMs = 0L,
+                            detectedBeatMs = emptyList()
+                        )
+                    }
+                    isAnalyzingBeats = false
+                    return@LaunchedEffect
+                }
+                isAnalyzingBeats = true
+                val parsedUri = Uri.parse(uriStr)
+                val duration = withContext(Dispatchers.IO) {
+                    LocalAudioDecoder.queryDurationMs(context, parsedUri) ?: 0L
+                }
+                onUpdatePendingReelMedia { current ->
+                    if (current.customMusicUri == uriStr) current.copy(customMusicDurationMs = duration) else current
+                }
+                val analyzeSec = ((duration / 1000L).toInt() + 2).coerceIn(95, 240)
+                val beats = withContext(Dispatchers.Default) {
+                    val pcm = withContext(Dispatchers.IO) {
+                        runCatching {
+                            LocalAudioDecoder.decodeUriToPcm(
+                                context = context,
+                                uri = parsedUri,
+                                targetSampleRate = 16_000,
+                                targetChannels = 1,
+                                maxDurationSeconds = analyzeSec
+                            )
+                        }.getOrNull()
+                    }
+                    if (pcm != null) {
+                        MusicSyncEngine.detectBeatTimestampsMs(
+                            pcmBytes = pcm,
+                            sampleRate = 16_000,
+                            channels = 1,
+                            maxDurationMs = analyzeSec * 1000L
+                        )
+                    } else emptyList()
+                }
+                onUpdatePendingReelMedia { current ->
+                    if (current.customMusicUri == uriStr) current.copy(detectedBeatMs = beats) else current
+                }
+                isAnalyzingBeats = false
+            }
+
+            val audioPickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri: Uri? ->
+                if (uri != null) {
+                    runCatching {
+                        context.contentResolver.takePersistableUriPermission(
+                            uri,
+                            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    }
+                    val title = LocalAudioDecoder.queryDisplayName(context, uri)
+                    onUpdatePendingReelMedia {
+                        it.copy(
+                            customMusicUri = uri.toString(),
+                            customMusicTitle = title,
+                            musicStartOffsetMs = 0L,
+                            matchVideoToMusic = true,
+                            trimMusicToVoiceEnd = false,
+                            trimMusicTo90s = false,
+                            detectedBeatMs = emptyList()
+                        )
+                    }
+                    onDismissExtendedScript()
+                    onResetGenerated()
+                    onCopiedNotice("Chanson MP3 importée : $title")
+                }
+            }
+
+            val multiClipPickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickMultipleVisualMedia(ImportedClipPlanner.MAX_IMPORTED_CLIPS)
+            ) { uris: List<Uri> ->
+                if (uris.isNotEmpty()) {
+                    coroutineScope.launch {
+                        val existingUris = importedClips.map { it.uriString }.toSet()
+                        val remaining = (ImportedClipPlanner.MAX_IMPORTED_CLIPS - importedClips.size).coerceAtLeast(0)
+                        val newUris = uris.filterNot { it.toString() in existingUris }.take(remaining)
+                        if (newUris.isNotEmpty()) {
+                            val inspected = withContext(Dispatchers.IO) {
+                                newUris.map { uri ->
+                                    runCatching {
+                                        context.contentResolver.takePersistableUriPermission(
+                                            uri,
+                                            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                        )
+                                    }
+                                    LocalVideoClipInspector.inspectUri(context, uri)
+                                }
+                            }
+                            onUpdatePendingReelMedia { current ->
+                                current.copy(
+                                    mediaMode = ReelMediaMode.VIDEO_CLIPS,
+                                    importedClips = (current.importedClips + inspected)
+                                        .take(ImportedClipPlanner.MAX_IMPORTED_CLIPS)
+                                )
+                            }
+                            onResetGenerated()
+                            onCopiedNotice("${inspected.size} clip(s) importé(s) hors ligne !")
+                        }
+                    }
+                }
+            }
+
+            val multiPhotoPickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickMultipleVisualMedia(ReelVideoOptions.MAX_SLIDESHOW_PHOTOS)
+            ) { uris: List<Uri> ->
+                if (uris.isNotEmpty()) {
+                    val added = uris.map { it.toString() }
+                    onUpdatePendingReelMedia { current ->
+                        current.copy(
+                            mediaMode = ReelMediaMode.PHOTOS,
+                            galleryImageUris = (current.galleryImageUris + added)
+                                .distinct()
+                                .take(ReelVideoOptions.MAX_SLIDESHOW_PHOTOS)
+                        )
+                    }
+                    onResetGenerated()
+                }
+            }
+
+            val photoPreviewUris = remember(galleryImageUris, aiScenes) {
+                if (galleryImageUris.isNotEmpty()) galleryImageUris else aiScenes.map { it.uriString }
+            }
+            val previewBitmaps by produceState<List<ImageBitmap>>(
+                initialValue = emptyList(),
+                photoPreviewUris,
+                bundledResIds
+            ) {
+                value = withContext(Dispatchers.IO) {
+                    val targetMaxPx = if (photoPreviewUris.size > 10) 360 else 540
+                    if (photoPreviewUris.isNotEmpty()) {
+                        photoPreviewUris.mapNotNull { uriStr ->
+                            runCatching {
+                                val uri = Uri.parse(uriStr)
+                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                context.contentResolver.openInputStream(uri)?.use { stream ->
+                                    BitmapFactory.decodeStream(stream, null, bounds)
+                                }
+                                val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+                                var sample = 1
+                                while (maxDim / sample > targetMaxPx * 2) sample *= 2
+                                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                                context.contentResolver.openInputStream(uri)?.use { stream ->
+                                    BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
+                                }
+                            }.getOrNull()
+                        }
+                    } else {
+                        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                        bundledResIds.mapNotNull { resId ->
+                            runCatching {
+                                BitmapFactory.decodeResource(context.resources, resId, opts)?.asImageBitmap()
+                            }.getOrNull()
+                        }
+                    }
+                }
+            }
+
+            val musicSyncSummary = remember(
+                selectedClip?.durationMs,
+                customMusicUri,
+                customMusicDurationMs,
+                musicStartOffsetMs,
+                matchVideoToMusic,
+                trimMusicToVoiceEnd,
+                trimMusicTo90s
+            ) {
+                MusicSyncEngine.evaluateSync(
+                    voiceDurationMs = selectedClip?.durationMs ?: 0L,
+                    musicDurationMs = customMusicDurationMs,
+                    matchVideoToMusic = matchVideoToMusic && customMusicUri != null,
+                    trimMusicToVoiceEnd = trimMusicToVoiceEnd && selectedClip != null,
+                    trimMusicTo90s = trimMusicTo90s,
+                    musicStartOffsetMs = musicStartOffsetMs
+                )
+            }
+
+            val clipPlacementSummary = remember(
+                activeImportedClips,
+                selectedClip?.id,
+                selectedClip?.darijaArabic,
+                musicSyncSummary.effectiveVideoDurationMs,
+                customMusicDurationMs,
+                matchVideoToMusic,
+                aspectRatio,
+                keepBestClipsOnly
+            ) {
+                if (activeImportedClips.isEmpty()) {
+                    null
+                } else {
+                    val plannedDurationMs = when {
+                        selectedClip != null -> musicSyncSummary.effectiveVideoDurationMs
+                        customMusicDurationMs > 0L && matchVideoToMusic -> musicSyncSummary.effectiveVideoDurationMs
+                        else -> activeImportedClips.sumOf { it.durationMs }.coerceAtLeast(3_000L)
+                    }
+                    ImportedClipPlanner.buildClipPlan(
+                        clips = activeImportedClips,
+                        totalDurationMs = plannedDurationMs,
+                        scriptText = selectedClip?.darijaArabic.orEmpty(),
+                        targetWidth = aspectRatio.width,
+                        targetHeight = aspectRatio.height,
+                        keepBestOnly = keepBestClipsOnly
+                    )
+                }
+            }
+
+            // 3-Step Workflow Header + Exclusive Photos vs Clips vidéo selector
+            VideoWorkflowHeaderCard(
+                draft = pendingReelMedia,
+                aiSceneCount = aiScenes.size,
+                photoPackLabelFr = photoPack.labelFr,
+                selectedVoiceTitle = selectedClip?.title,
+                selectedVoiceDurationMs = selectedClip?.durationMs ?: 0L,
+                enabled = !isRendering,
+                onSelectMediaMode = { newMode ->
+                    if (newMode != pendingReelMedia.mediaMode) {
+                        onUpdatePendingReelMedia { it.copy(mediaMode = newMode) }
+                        onResetGenerated()
+                    }
+                }
+            )
+
+            // ÉTAPE 1 · MÉDIAS (exclusivement Photos OU Clips vidéo — jamais mélangés)
+            if (mediaMode == ReelMediaMode.PHOTOS) {
+                VideoStep1PhotosCard(
+                    photoPack = photoPack,
+                    galleryImageUris = galleryImageUris,
+                    aiSceneCount = aiScenes.size,
+                    backgroundImageUris = backgroundImageUris,
+                    previewBitmaps = previewBitmaps,
+                    transitionStyle = transitionStyle,
+                    hasSelectedVoiceClip = selectedClip != null,
+                    isGeneratingScenes = isGeneratingScenes,
+                    sceneGenerationStatus = sceneGenerationStatus,
+                    sceneGenerationProgress = sceneGenerationProgress,
+                    sceneGenerationError = sceneGenerationError,
+                    enabled = !isRendering,
+                    onSelectPhotoPack = { pack ->
+                        onUpdatePendingReelMedia {
+                            it.copy(
+                                galleryImageUris = emptyList(),
+                                photoPackId = pack.id
+                            )
+                        }
+                        selectedClip?.let { onClearAiScenes(it.id) }
+                        onResetGenerated()
+                    },
+                    onPickGalleryPhotos = {
+                        multiPhotoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onClearCustomPhotosAndAi = {
+                        onUpdatePendingReelMedia { it.copy(galleryImageUris = emptyList()) }
+                        selectedClip?.let { onClearAiScenes(it.id) }
+                        onResetGenerated()
+                    },
+                    onRemoveGalleryPhoto = { idx ->
+                        onUpdatePendingReelMedia { current ->
+                            current.copy(galleryImageUris = current.galleryImageUris.filterIndexed { i, _ -> i != idx })
+                        }
+                        onResetGenerated()
+                    },
+                    onGenerateAiScenes = {
+                        selectedClip?.let { clip ->
+                            onUpdatePendingReelMedia { it.copy(galleryImageUris = emptyList()) }
+                            onGenerateAiScenes(clip, aspectRatio)
+                        }
+                    }
+                )
+            } else {
+                ImportedClipsCard(
+                    clips = importedClips,
+                    placementSummary = clipPlacementSummary,
+                    muteOriginalAudio = muteImportedClipsAudio,
+                    keepBestClipsOnly = keepBestClipsOnly,
+                    enableCutTransitions = enableClipCutTransitions,
+                    enabled = !isRendering,
+                    onImportClipsClick = {
+                        multiClipPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                        )
+                    },
+                    onMoveClip = { fromIdx, toIdx ->
+                        onUpdatePendingReelMedia { current ->
+                            current.copy(importedClips = ImportedClipPlanner.moveItem(current.importedClips, fromIdx, toIdx))
+                        }
+                        onResetGenerated()
+                    },
+                    onRemoveClip = { clipId ->
+                        onUpdatePendingReelMedia { current ->
+                            current.copy(importedClips = current.importedClips.filterNot { it.id == clipId })
+                        }
+                        onResetGenerated()
+                    },
+                    onUpdateClipWatermark = { clipId, corner, zoom ->
+                        onUpdatePendingReelMedia { current ->
+                            current.copy(
+                                importedClips = current.importedClips.map { item ->
+                                    if (item.id == clipId) {
+                                        item.copy(watermarkCorner = corner, watermarkZoom = zoom)
+                                    } else item
+                                }
+                            )
+                        }
+                        onResetGenerated()
+                    },
+                    onToggleMuteOriginalAudio = { muted ->
+                        onUpdatePendingReelMedia { it.copy(muteImportedClipsAudio = muted) }
+                        onResetGenerated()
+                    },
+                    onToggleKeepBestClipsOnly = { keepBest ->
+                        onUpdatePendingReelMedia { it.copy(keepBestClipsOnly = keepBest) }
+                        onResetGenerated()
+                    },
+                    onToggleCutTransitions = { enabledCut ->
+                        onUpdatePendingReelMedia { it.copy(enableClipCutTransitions = enabledCut) }
+                        onResetGenerated()
+                    },
+                    onClearAllClips = {
+                        onUpdatePendingReelMedia {
+                            it.copy(importedClips = emptyList(), keepBestClipsOnly = false)
+                        }
+                        onResetGenerated()
+                    }
+                )
+            }
+
+            // ÉTAPE 2 · CHANSON MP3 (placée avant la voix Daridja)
+            VideoStep2MusicCard(
+                customMusicUri = customMusicUri,
+                customMusicTitle = customMusicTitle,
+                customMusicDurationMs = customMusicDurationMs,
+                musicStartOffsetMs = musicStartOffsetMs,
+                beatCount = detectedBeatMs.size,
+                isAnalyzingBeats = isAnalyzingBeats,
+                matchVideoToMusic = matchVideoToMusic,
+                trimMusicToVoiceEnd = trimMusicToVoiceEnd,
+                trimMusicTo90s = trimMusicTo90s,
+                hasSelectedVoiceClip = selectedClip != null,
+                syncSummary = musicSyncSummary,
+                isExtendingScript = isExtendingScriptForMusic,
+                extendedScriptSuggestionAr = extendedScriptSuggestionAr,
+                extendedScriptSuggestionFr = extendedScriptSuggestionFr,
+                enabled = !isRendering,
+                onImportMusicClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
+                onClearMusicClick = {
+                    onUpdatePendingReelMedia {
+                        it.copy(
+                            customMusicUri = null,
+                            customMusicTitle = "",
+                            customMusicDurationMs = 0L,
+                            musicStartOffsetMs = 0L,
+                            matchVideoToMusic = false,
+                            trimMusicToVoiceEnd = false,
+                            trimMusicTo90s = false,
+                            detectedBeatMs = emptyList()
+                        )
+                    }
+                    onDismissExtendedScript()
+                    onResetGenerated()
+                },
+                onMusicStartOffsetChanged = { newOffset ->
+                    onUpdatePendingReelMedia {
+                        it.copy(musicStartOffsetMs = newOffset, trimMusicTo90s = false)
+                    }
+                    onResetGenerated()
+                },
+                onToggleMatchVideoToMusic = { enabled ->
+                    onUpdatePendingReelMedia {
+                        it.copy(
+                            matchVideoToMusic = enabled,
+                            trimMusicToVoiceEnd = if (!enabled) false else it.trimMusicToVoiceEnd,
+                            trimMusicTo90s = if (!enabled) false else it.trimMusicTo90s
+                        )
+                    }
+                    onResetGenerated()
+                },
+                onTrimMusicToVoiceEnd = {
+                    onUpdatePendingReelMedia {
+                        it.copy(trimMusicToVoiceEnd = true, trimMusicTo90s = false)
+                    }
+                    onResetGenerated()
+                    onCopiedNotice("Musique coupée à la fin de la voix avec fondu de 2 s !")
+                },
+                onUndoTrimToVoiceEnd = {
+                    onUpdatePendingReelMedia { it.copy(trimMusicToVoiceEnd = false) }
+                    onResetGenerated()
+                },
+                onTrimMusicTo90s = {
+                    onUpdatePendingReelMedia {
+                        it.copy(trimMusicTo90s = true, trimMusicToVoiceEnd = false)
+                    }
+                    onResetGenerated()
+                    onCopiedNotice("Musique coupée à 1:30 pour Instagram Reels (fondu 2 s).")
+                },
+                onExtendScriptClicked = { extraSec ->
+                    val clip = selectedClip
+                    if (clip != null) onExtendScriptForMusic(clip, extraSec) else onGoToStudio()
+                },
+                onApplyExtendedScript = {
+                    selectedClip?.let(onApplyExtendedScript)
+                },
+                onDismissExtendedScript = onDismissExtendedScript
+            )
+
+            // ÉTAPE 3 · VOIX DARIDJA (à générer ou enregistrer à la fin, par-dessus tout)
             if (selectedClip == null) {
-                EmptyVideoStudioState(
+                VideoStep3VoiceMissingCard(
                     onGoToStudio = onGoToStudio,
                     onGoToVocal = onGoToVocal
                 )
@@ -383,14 +851,8 @@ fun VideoStudioScreen(
                 val allHooks = remember(aiHooks, localHooks) { aiHooks + localHooks }
                 val defaultHook = remember(selectedClip.id, allHooks) { allHooks.first() }
 
-                var aspectRatio by remember(selectedClip.id, creatorProfile.defaultAspectRatioId) {
-                    mutableStateOf(creatorProfile.defaultAspectRatio)
-                }
                 var theme by remember(selectedClip.id, creatorProfile.defaultThemeId) {
                     mutableStateOf(creatorProfile.defaultTheme)
-                }
-                var transitionStyle by remember(selectedClip.id, creatorProfile.defaultTransitionStyleId) {
-                    mutableStateOf(creatorProfile.defaultTransitionStyle)
                 }
                 var enableHookZoomPunch by remember(selectedClip.id) { mutableStateOf(true) }
                 var enableViralPacingReset by remember(selectedClip.id) { mutableStateOf(false) }
@@ -424,81 +886,7 @@ fun VideoStudioScreen(
                 var showSaveBadge by remember(selectedClip.id) { mutableStateOf(false) }
                 var enableDoubleTapCue by remember(selectedClip.id) { mutableStateOf(false) }
                 var enableKineticCta by remember(selectedClip.id) { mutableStateOf(true) }
-                var customMusicUri by remember(selectedClip.id) { mutableStateOf<String?>(null) }
-                var customMusicTitle by remember(selectedClip.id) { mutableStateOf("") }
-                var customMusicDurationMs by remember(selectedClip.id) { mutableStateOf(0L) }
-                var musicStartOffsetMs by remember(selectedClip.id) { mutableStateOf(0L) }
-                var matchVideoToMusic by remember(selectedClip.id) { mutableStateOf(false) }
-                var trimMusicToVoiceEnd by remember(selectedClip.id) { mutableStateOf(false) }
-                var trimMusicTo90s by remember(selectedClip.id) { mutableStateOf(false) }
-                var detectedBeatMs by remember(selectedClip.id) { mutableStateOf<List<Long>>(emptyList()) }
-                var isAnalyzingBeats by remember(selectedClip.id) { mutableStateOf(false) }
 
-                // Read exact duration + run native PCM onset beat detection off main thread whenever MP3 changes
-                LaunchedEffect(customMusicUri) {
-                    val uriStr = customMusicUri
-                    if (uriStr.isNullOrBlank()) {
-                        customMusicDurationMs = 0L
-                        musicStartOffsetMs = 0L
-                        detectedBeatMs = emptyList()
-                        isAnalyzingBeats = false
-                        return@LaunchedEffect
-                    }
-                    isAnalyzingBeats = true
-                    val parsedUri = Uri.parse(uriStr)
-                    val duration = withContext(Dispatchers.IO) {
-                        LocalAudioDecoder.queryDurationMs(context, parsedUri) ?: 0L
-                    }
-                    customMusicDurationMs = duration
-                    val analyzeSec = ((duration / 1000L).toInt() + 2).coerceIn(95, 240)
-                    val beats = withContext(Dispatchers.Default) {
-                        val pcm = withContext(Dispatchers.IO) {
-                            runCatching {
-                                LocalAudioDecoder.decodeUriToPcm(
-                                    context = context,
-                                    uri = parsedUri,
-                                    targetSampleRate = 16_000,
-                                    targetChannels = 1,
-                                    maxDurationSeconds = analyzeSec
-                                )
-                            }.getOrNull()
-                        }
-                        if (pcm != null) {
-                            MusicSyncEngine.detectBeatTimestampsMs(
-                                pcmBytes = pcm,
-                                sampleRate = 16_000,
-                                channels = 1,
-                                maxDurationMs = analyzeSec * 1000L
-                            )
-                        } else emptyList()
-                    }
-                    detectedBeatMs = beats
-                    isAnalyzingBeats = false
-                }
-
-                val audioPickerLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.OpenDocument()
-                ) { uri: Uri? ->
-                    if (uri != null) {
-                        runCatching {
-                            context.contentResolver.takePersistableUriPermission(
-                                uri,
-                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                            )
-                        }
-                        customMusicUri = uri.toString()
-                        customMusicTitle = LocalAudioDecoder.queryDisplayName(context, uri)
-                        musicStartOffsetMs = 0L
-                        matchVideoToMusic = true
-                        trimMusicToVoiceEnd = false
-                        trimMusicTo90s = false
-                        detectedBeatMs = emptyList()
-                        expandSoundDesign = true
-                        onDismissExtendedScript()
-                        onResetGenerated()
-                        onCopiedNotice("Musique importée : $customMusicTitle")
-                    }
-                }
                 var hookHeadline by remember(selectedClip.id) { mutableStateOf(defaultHook.headlineAr) }
                 var hookTriggerLabel by remember(selectedClip.id) { mutableStateOf(defaultHook.triggerLabel) }
                 LaunchedEffect(externalHookOverride) {
@@ -538,26 +926,9 @@ fun VideoStudioScreen(
                     mutableStateOf(creatorProfile.defaultAmbientBed)
                 }
                 var ambientVolume by remember(selectedClip.id) { mutableStateOf(0.14f) }
-                var photoPack by remember(selectedClip.id, creatorProfile.defaultPhotoPackId) {
-                    mutableStateOf(creatorProfile.defaultPhotoPack)
-                }
-                var galleryImageUris by remember(selectedClip.id) { mutableStateOf<List<String>>(emptyList()) }
-                val aiScenes = generatedSceneUrisByClipId[selectedClip.id].orEmpty()
-                val backgroundImageUris = remember(galleryImageUris, aiScenes) {
-                    if (galleryImageUris.isNotEmpty()) galleryImageUris else aiScenes.map { it.uriString }
-                }
                 // 0 = 0-3s Hook Burst, 1 = Corps, 2 = Fin CTA
                 var previewMoment by remember(selectedClip.id) { mutableStateOf(0) }
 
-                val bundledResIds = remember(photoPack, selectedClip.id, selectedClip.category) {
-                    ReelPhotoPackCatalog.resolveFor(photoPack, selectedClip)
-                }
-
-                val coroutineScope = rememberCoroutineScope()
-                var importedClips by remember(selectedClip.id) { mutableStateOf<List<ImportedClipItem>>(emptyList()) }
-                var muteImportedClipsAudio by remember(selectedClip.id) { mutableStateOf(true) }
-                var keepBestClipsOnly by remember(selectedClip.id) { mutableStateOf(false) }
-                var enableClipCutTransitions by remember(selectedClip.id) { mutableStateOf(true) }
                 var normalizeVoiceLoudness by remember(selectedClip.id) { mutableStateOf(true) }
                 var exportQuality by remember(selectedClip.id) { mutableStateOf(ReelExportQuality.FAST_720P) }
                 var enableOutroCard by remember(selectedClip.id) { mutableStateOf(false) }
@@ -585,81 +956,6 @@ fun VideoStudioScreen(
                                 endFraction = trimEndFraction,
                                 preset = silencePreset
                             )
-                        }
-                    }
-                }
-
-                val multiClipPickerLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.PickMultipleVisualMedia(ImportedClipPlanner.MAX_IMPORTED_CLIPS)
-                ) { uris: List<Uri> ->
-                    if (uris.isNotEmpty()) {
-                        coroutineScope.launch {
-                            val existingUris = importedClips.map { it.uriString }.toSet()
-                            val remaining = (ImportedClipPlanner.MAX_IMPORTED_CLIPS - importedClips.size).coerceAtLeast(0)
-                            val newUris = uris.filterNot { it.toString() in existingUris }.take(remaining)
-                            if (newUris.isNotEmpty()) {
-                                val inspected = withContext(Dispatchers.IO) {
-                                    newUris.map { uri ->
-                                        runCatching {
-                                            context.contentResolver.takePersistableUriPermission(
-                                                uri,
-                                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                            )
-                                        }
-                                        LocalVideoClipInspector.inspectUri(context, uri)
-                                    }
-                                }
-                                importedClips = (importedClips + inspected).take(ImportedClipPlanner.MAX_IMPORTED_CLIPS)
-                                onResetGenerated()
-                                onCopiedNotice("${inspected.size} clip(s) importé(s) hors ligne !")
-                            }
-                        }
-                    }
-                }
-
-                val multiPhotoPickerLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.PickMultipleVisualMedia(ReelVideoOptions.MAX_SLIDESHOW_PHOTOS)
-                ) { uris: List<Uri> ->
-                    if (uris.isNotEmpty()) {
-                        val added = uris.map { it.toString() }
-                        galleryImageUris = (galleryImageUris + added)
-                            .distinct()
-                            .take(ReelVideoOptions.MAX_SLIDESHOW_PHOTOS)
-                        onResetGenerated()
-                    }
-                }
-
-                val previewBitmaps by produceState<List<ImageBitmap>>(
-                    initialValue = emptyList(),
-                    backgroundImageUris,
-                    bundledResIds
-                ) {
-                    value = withContext(Dispatchers.IO) {
-                        val targetMaxPx = if (backgroundImageUris.size > 10) 360 else 540
-                        if (backgroundImageUris.isNotEmpty()) {
-                            backgroundImageUris.mapNotNull { uriStr ->
-                                runCatching {
-                                    val uri = Uri.parse(uriStr)
-                                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                                        BitmapFactory.decodeStream(stream, null, bounds)
-                                    }
-                                    val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
-                                    var sample = 1
-                                    while (maxDim / sample > targetMaxPx * 2) sample *= 2
-                                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                                        BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
-                                    }
-                                }.getOrNull()
-                            }
-                        } else {
-                            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                            bundledResIds.mapNotNull { resId ->
-                                runCatching {
-                                    BitmapFactory.decodeResource(context.resources, resId, opts)?.asImageBitmap()
-                                }.getOrNull()
-                            }
                         }
                     }
                 }
@@ -702,7 +998,7 @@ fun VideoStudioScreen(
                     backgroundDrawableResIds = if (backgroundImageUris.isEmpty()) bundledResIds else emptyList(),
                     backgroundImageUri = backgroundImageUris.firstOrNull(),
                     backgroundImageUris = backgroundImageUris,
-                    importedClips = importedClips,
+                    importedClips = activeImportedClips,
                     muteImportedClipsAudio = muteImportedClipsAudio,
                     keepBestClipsOnly = keepBestClipsOnly,
                     normalizeVoiceLoudness = normalizeVoiceLoudness,
@@ -725,24 +1021,6 @@ fun VideoStudioScreen(
                     beatTimestampsMs = detectedBeatMs
                 )
 
-                val musicSyncSummary = remember(
-                    selectedClip.durationMs,
-                    customMusicDurationMs,
-                    musicStartOffsetMs,
-                    matchVideoToMusic,
-                    trimMusicToVoiceEnd,
-                    trimMusicTo90s
-                ) {
-                    MusicSyncEngine.evaluateSync(
-                        voiceDurationMs = selectedClip.durationMs,
-                        musicDurationMs = customMusicDurationMs,
-                        matchVideoToMusic = matchVideoToMusic && customMusicUri != null,
-                        trimMusicToVoiceEnd = trimMusicToVoiceEnd,
-                        trimMusicTo90s = trimMusicTo90s,
-                        musicStartOffsetMs = musicStartOffsetMs
-                    )
-                }
-
                 val voiceoverGuardError = remember(selectedClip.id, selectedClip.filePath, selectedClip.durationMs) {
                     ImportedClipPlanner.validateVoiceoverPresent(
                         clip = selectedClip,
@@ -750,33 +1028,8 @@ fun VideoStudioScreen(
                     )
                 }
 
-                val clipPlacementSummary = remember(
-                    importedClips,
-                    musicSyncSummary.effectiveVideoDurationMs,
-                    subtitleText,
-                    aspectRatio,
-                    keepBestClipsOnly
-                ) {
-                    if (importedClips.isEmpty()) {
-                        null
-                    } else {
-                        ImportedClipPlanner.buildClipPlan(
-                            clips = importedClips,
-                            totalDurationMs = musicSyncSummary.effectiveVideoDurationMs,
-                            scriptText = subtitleText.ifBlank { selectedClip.darijaArabic },
-                            targetWidth = aspectRatio.width,
-                            targetHeight = aspectRatio.height,
-                            keepBestOnly = keepBestClipsOnly
-                        )
-                    }
-                }
-
-                val effectivePhotoCount = remember(backgroundImageUris, bundledResIds, importedClips) {
-                    when {
-                        importedClips.isNotEmpty() -> importedClips.size
-                        backgroundImageUris.isNotEmpty() -> backgroundImageUris.size
-                        else -> bundledResIds.size
-                    }
+                val effectivePhotoCount = remember(effectiveMedia, bundledResIds) {
+                    ReelMediaWorkflow.effectiveItemCount(effectiveMedia, bundledResIds.size)
                 }
                 val viralScoreReport = remember(selectedClip, options, effectivePhotoCount) {
                     ViralScoreEngine.evaluate(selectedClip, options, effectivePhotoCount)
@@ -804,71 +1057,126 @@ fun VideoStudioScreen(
                     (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
                 } else 0f
 
-                // 1. Voice Clip Picker
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "1. Voix en daridja source",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // Étape 3 · Voix Daridja (ajoutée à la fin, par-dessus les médias et le MP3)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("video_step3_voice_picker_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        clips.forEach { clip ->
-                            val isSelected = clip.id == selectedClip.id
-                            val sourceKind = ClipSourceKind.fromId(clip.sourceKind)
-                            Surface(
-                                onClick = {
-                                    if (!isRendering) {
-                                        onSelectClip(clip)
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLowest
-                                },
-                                border = BorderStroke(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .widthIn(min = 148.dp, max = 210.dp)
-                                    .testTag("video_pick_clip_${clip.id}")
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = clip.title,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${sourceKind.labelFr} · ${WavAudioUtils.formatDuration(clip.durationMs)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Étape 3 · Voix Daridja (finale)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Ajoutée par-dessus vos ${if (mediaMode == ReelMediaMode.PHOTOS) "photos" else "clips vidéo"} et votre MP3.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            clips.forEach { clip ->
+                                val isSelected = clip.id == selectedClip.id
+                                val sourceKind = ClipSourceKind.fromId(clip.sourceKind)
+                                Surface(
+                                    onClick = {
+                                        if (!isRendering) {
+                                            onSelectClip(clip)
                                         }
-                                    )
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        }
+                                    ),
+                                    modifier = Modifier
+                                        .widthIn(min = 148.dp, max = 210.dp)
+                                        .testTag("video_pick_clip_${clip.id}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = clip.title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${sourceKind.labelFr} · ${WavAudioUtils.formatDuration(clip.durationMs)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
                                 }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilledTonalButton(
+                                onClick = onGoToStudio,
+                                enabled = !isRendering,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("video_generate_new_voice_button")
+                            ) {
+                                Icon(Icons.Outlined.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Nouvelle voix", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onGoToVocal,
+                                enabled = !isRendering,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("video_record_new_voice_button")
+                            ) {
+                                Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Enregistrer", maxLines = 1)
                             }
                         }
                     }
@@ -981,7 +1289,7 @@ fun VideoStudioScreen(
                         colorGrade = preset.colorGrade
                         enableFilmGrain = preset.enableFilmGrain
                         transitionStyle = preset.transitionStyle
-                        photoPack = ReelPhotoPack.fromId(preset.photoPackId)
+                        onUpdatePendingReelMedia { it.copy(photoPackId = preset.photoPackId) }
                         captionPosition = preset.captionPosition
                         karaokeSubtitles = preset.karaokeSubtitles
                         karaokeStyle = preset.karaokeStyle
@@ -1022,7 +1330,6 @@ fun VideoStudioScreen(
                         colorGrade = draft.colorGrade
                         enableFilmGrain = draft.enableFilmGrain
                         transitionStyle = draft.transitionStyle
-                        photoPack = ReelPhotoPack.fromId(draft.photoPackId)
                         captionPosition = draft.captionPosition
                         showHookOverlay = draft.showHookOverlay
                         showArabic = draft.showArabicSubtitle
@@ -1040,19 +1347,28 @@ fun VideoStudioScreen(
                         if (draft.hookTriggerLabel.isNotBlank()) hookTriggerLabel = draft.hookTriggerLabel
                         if (draft.subtitleText.isNotBlank()) subtitleText = draft.subtitleText
                         secondaryText = draft.secondaryText
-                        customMusicUri = draft.customMusicUri
-                        customMusicTitle = draft.customMusicTitle
-                        musicStartOffsetMs = draft.musicStartOffsetMs
-                        matchVideoToMusic = draft.matchVideoToMusic && !draft.customMusicUri.isNullOrBlank()
                         ambientBed = draft.ambientBed
                         ambientVolume = draft.ambientVolume
                         hookSfx = draft.hookSfx
                         normalizeVoiceLoudness = draft.normalizeVoiceLoudness
-                        enableClipCutTransitions = draft.enableClipCutTransitions
-                        muteImportedClipsAudio = draft.muteImportedClipsAudio
-                        keepBestClipsOnly = draft.keepBestClipsOnly
-                        galleryImageUris = draft.galleryImageUris
-                        importedClips = draft.importedClips
+                        onUpdatePendingReelMedia {
+                            it.copy(
+                                mediaMode = ReelMediaWorkflow.inferModeFromDraft(
+                                    galleryImageUris = draft.galleryImageUris,
+                                    importedClips = draft.importedClips
+                                ),
+                                photoPackId = draft.photoPackId,
+                                customMusicUri = draft.customMusicUri,
+                                customMusicTitle = draft.customMusicTitle,
+                                musicStartOffsetMs = draft.musicStartOffsetMs,
+                                matchVideoToMusic = draft.matchVideoToMusic && !draft.customMusicUri.isNullOrBlank(),
+                                enableClipCutTransitions = draft.enableClipCutTransitions,
+                                muteImportedClipsAudio = draft.muteImportedClipsAudio,
+                                keepBestClipsOnly = draft.keepBestClipsOnly,
+                                galleryImageUris = draft.galleryImageUris,
+                                importedClips = draft.importedClips
+                            )
+                        }
                         if (draft.clipId > 0L && clips.any { it.id == draft.clipId }) {
                             clips.firstOrNull { it.id == draft.clipId }?.let(onSelectClip)
                         }
@@ -1485,7 +1801,7 @@ fun VideoStudioScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "2. Format & Style",
+                            text = "Format & Style",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1650,276 +1966,8 @@ fun VideoStudioScreen(
                                 )
                             }
                         }
-
-                        // Realistic animated photo pack selector (bundled offline photos)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Photos réalistes animées (zoom & fondu)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                ReelPhotoPack.entries.forEach { pack ->
-                                    FilterChip(
-                                        selected = backgroundImageUris.isEmpty() && photoPack == pack,
-                                        enabled = !isRendering,
-                                        onClick = {
-                                            galleryImageUris = emptyList()
-                                            onClearAiScenes(selectedClip.id)
-                                            photoPack = pack
-                                            onResetGenerated()
-                                        },
-                                        label = { Text(pack.labelFr, maxLines = 1) },
-                                        modifier = Modifier.testTag("video_photo_pack_${pack.id}")
-                                    )
-                                }
-                            }
-                        }
-
-                        // AI scene image generation (Firebase AI Logic)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(
-                                onClick = {
-                                    galleryImageUris = emptyList()
-                                    onGenerateAiScenes(selectedClip, aspectRatio)
-                                },
-                                enabled = !isRendering && !isGeneratingScenes,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("video_generate_ai_scenes_button")
-                            ) {
-                                if (isGeneratingScenes) {
-                                    CircularProgressIndicator(
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = sceneGenerationStatus.ifBlank { "Génération des scènes IA…" },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                } else {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = if (aiScenes.isNotEmpty()) {
-                                            "Régénérer 3 scènes IA pour ce script"
-                                        } else {
-                                            "Générer 3 scènes IA réalistes"
-                                        },
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                            if (isGeneratingScenes) {
-                                LinearProgressIndicator(
-                                    progress = { sceneGenerationProgress.coerceIn(0.03f, 1f) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(CircleShape)
-                                )
-                            }
-                            if (!sceneGenerationError.isNullOrBlank()) {
-                                Surface(
-                                    shape = MaterialTheme.shapes.small,
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = sceneGenerationError,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.padding(10.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        multiPhotoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                    enabled = !isRendering && galleryImageUris.size < ReelVideoOptions.MAX_SLIDESHOW_PHOTOS,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("video_pick_photo_button")
-                                ) {
-                                    Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        when {
-                                            galleryImageUris.isEmpty() -> "Importer mes photos"
-                                            galleryImageUris.size >= ReelVideoOptions.MAX_SLIDESHOW_PHOTOS -> "Max ${ReelVideoOptions.MAX_SLIDESHOW_PHOTOS} photos"
-                                            else -> "Ajouter (${galleryImageUris.size}/${ReelVideoOptions.MAX_SLIDESHOW_PHOTOS})"
-                                        },
-                                        maxLines = 1
-                                    )
-                                }
-                                if (backgroundImageUris.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = {
-                                            galleryImageUris = emptyList()
-                                            onClearAiScenes(selectedClip.id)
-                                            onResetGenerated()
-                                        },
-                                        enabled = !isRendering,
-                                        modifier = Modifier.height(48.dp)
-                                    ) {
-                                        Text("Revenir aux packs")
-                                    }
-                                }
-                            }
-                            if (previewBitmaps.isNotEmpty()) {
-                                val usingGallery = galleryImageUris.isNotEmpty()
-                                val usingAiScenes = !usingGallery && aiScenes.isNotEmpty()
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = when {
-                                            usingAiScenes -> "${previewBitmaps.size} scènes IA sur mesure actives (30 fps + ${transitionStyle.labelFr})"
-                                            usingGallery && previewBitmaps.size > 1 -> "Diaporama de vos ${previewBitmaps.size} photos (Ken Burns + ${transitionStyle.labelFr})"
-                                            usingGallery -> "Zoom fluide Ken Burns appliqué à votre photo"
-                                            else -> "Pack « ${photoPack.labelFr} » actif · ${previewBitmaps.size} vraies photos animées"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.secondary
-                                    )
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        previewBitmaps.forEachIndexed { idx, bmp ->
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(width = 64.dp, height = 84.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .border(
-                                                        1.dp,
-                                                        MaterialTheme.colorScheme.outlineVariant,
-                                                        RoundedCornerShape(10.dp)
-                                                    )
-                                            ) {
-                                                Image(
-                                                    bitmap = bmp,
-                                                    contentDescription = "Photo ${idx + 1}",
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = Color.Black.copy(alpha = 0.65f),
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopStart)
-                                                        .padding(4.dp)
-                                                ) {
-                                                    Text(
-                                                        text = if (usingAiScenes) "IA ${idx + 1}" else "${idx + 1}",
-                                                        color = Color.White,
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                    )
-                                                }
-                                                if (usingGallery) {
-                                                    IconButton(
-                                                        onClick = {
-                                                            galleryImageUris = galleryImageUris.filterIndexed { i, _ -> i != idx }
-                                                            onResetGenerated()
-                                                        },
-                                                        enabled = !isRendering,
-                                                        modifier = Modifier
-                                                            .align(Alignment.BottomEnd)
-                                                            .size(48.dp)
-                                                            .testTag("video_remove_photo_$idx")
-                                                    ) {
-                                                        Surface(
-                                                            shape = CircleShape,
-                                                            color = Color.Black.copy(alpha = 0.65f),
-                                                            modifier = Modifier.size(22.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Outlined.Close,
-                                                                contentDescription = "Retirer la photo ${idx + 1}",
-                                                                tint = Color.White,
-                                                                modifier = Modifier.padding(3.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
-
-                // Offline Multi-Clip Importer (MP4, MOV, WEBM + images)
-                ImportedClipsCard(
-                    clips = importedClips,
-                    placementSummary = clipPlacementSummary,
-                    muteOriginalAudio = muteImportedClipsAudio,
-                    keepBestClipsOnly = keepBestClipsOnly,
-                    enableCutTransitions = enableClipCutTransitions,
-                    enabled = !isRendering,
-                    onImportClipsClick = {
-                        multiClipPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                        )
-                    },
-                    onMoveClip = { fromIdx, toIdx ->
-                        importedClips = ImportedClipPlanner.moveItem(importedClips, fromIdx, toIdx)
-                        onResetGenerated()
-                    },
-                    onRemoveClip = { clipId ->
-                        importedClips = importedClips.filterNot { it.id == clipId }
-                        onResetGenerated()
-                    },
-                    onUpdateClipWatermark = { clipId, corner, zoom ->
-                        importedClips = importedClips.map { item ->
-                            if (item.id == clipId) {
-                                item.copy(watermarkCorner = corner, watermarkZoom = zoom)
-                            } else item
-                        }
-                        onResetGenerated()
-                    },
-                    onToggleMuteOriginalAudio = { muted ->
-                        muteImportedClipsAudio = muted
-                        onResetGenerated()
-                    },
-                    onToggleKeepBestClipsOnly = { keepBest ->
-                        keepBestClipsOnly = keepBest
-                        onResetGenerated()
-                    },
-                    onToggleCutTransitions = { enabledCut ->
-                        enableClipCutTransitions = enabledCut
-                        onResetGenerated()
-                    },
-                    onClearAllClips = {
-                        importedClips = emptyList()
-                        keepBestClipsOnly = false
-                        onResetGenerated()
-                    }
-                )
 
                 // 4. Optional Text Fields Card (only shown when text overlays are turned on)
                 AnimatedVisibility(visible = showHookOverlay || showArabic || showSecondary || showHandle) {
@@ -1934,7 +1982,7 @@ fun VideoStudioScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "3. Personnaliser les textes affichés",
+                                text = "Personnaliser les textes affichés",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -2034,7 +2082,7 @@ fun VideoStudioScreen(
                         ambientBed = bp.recommendedAmbient
                         ambientVolume = bp.recommendedAmbientVolume
                         if (galleryImageUris.isEmpty() && aiScenes.isEmpty()) {
-                            photoPack = bp.recommendedPhotoPack
+                            onUpdatePendingReelMedia { it.copy(photoPackId = bp.recommendedPhotoPack.id) }
                         }
                         hookHeadline = bp.exampleHookAr
                         hookTriggerLabel = bp.badgeLabel
@@ -2402,8 +2450,9 @@ fun VideoStudioScreen(
                                         modifier = Modifier
                                             .width(204.dp)
                                             .clickable(enabled = !isRendering) {
-                                                customMusicUri = null
-                                                customMusicTitle = ""
+                                                onUpdatePendingReelMedia {
+                                                    it.copy(customMusicUri = null, customMusicTitle = "")
+                                                }
                                                 ambientBed = pick.matchingBed
                                                 ambientVolume = pick.recommendedVolume
                                                 onResetGenerated()
@@ -2510,8 +2559,9 @@ fun VideoStudioScreen(
                                         selected = customMusicUri == null && ambientBed == bed,
                                         enabled = !isRendering,
                                         onClick = {
-                                            customMusicUri = null
-                                            customMusicTitle = ""
+                                            onUpdatePendingReelMedia {
+                                                it.copy(customMusicUri = null, customMusicTitle = "")
+                                            }
                                             ambientBed = bed
                                             onResetGenerated()
                                         },
@@ -2522,127 +2572,16 @@ fun VideoStudioScreen(
                             }
                         }
 
-                        // Custom local audio import (zero permissions, SAF OpenDocument)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Votre musique (MP3, M4A, WAV)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (customMusicUri != null) {
-                                Surface(
-                                    shape = MaterialTheme.shapes.small,
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = customMusicTitle.ifBlank { "Musique importée" },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        IconButton(
-                                            onClick = {
-                                                customMusicUri = null
-                                                customMusicTitle = ""
-                                                customMusicDurationMs = 0L
-                                                musicStartOffsetMs = 0L
-                                                matchVideoToMusic = false
-                                                trimMusicToVoiceEnd = false
-                                                trimMusicTo90s = false
-                                                detectedBeatMs = emptyList()
-                                                onDismissExtendedScript()
-                                                onResetGenerated()
-                                            },
-                                            modifier = Modifier.testTag("video_clear_custom_music_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Close,
-                                                contentDescription = "Retirer la musique importée"
-                                            )
-                                        }
-                                    }
-                                }
-                                MusicSyncControlsCard(
-                                    musicDurationMs = customMusicDurationMs,
-                                    musicStartOffsetMs = musicStartOffsetMs,
-                                    beatCount = detectedBeatMs.size,
-                                    isAnalyzingBeats = isAnalyzingBeats,
-                                    matchVideoToMusic = matchVideoToMusic,
-                                    trimMusicToVoiceEnd = trimMusicToVoiceEnd,
-                                    trimMusicTo90s = trimMusicTo90s,
-                                    syncSummary = musicSyncSummary,
-                                    isExtendingScript = isExtendingScriptForMusic,
-                                    extendedScriptSuggestionAr = extendedScriptSuggestionAr,
-                                    extendedScriptSuggestionFr = extendedScriptSuggestionFr,
-                                    enabled = !isRendering,
-                                    onMusicStartOffsetChanged = { newOffset ->
-                                        musicStartOffsetMs = newOffset
-                                        trimMusicTo90s = false
-                                        onResetGenerated()
-                                    },
-                                    onToggleMatchVideoToMusic = { enabled ->
-                                        matchVideoToMusic = enabled
-                                        if (!enabled) {
-                                            trimMusicToVoiceEnd = false
-                                            trimMusicTo90s = false
-                                        }
-                                        onResetGenerated()
-                                    },
-                                    onTrimMusicToVoiceEnd = {
-                                        trimMusicToVoiceEnd = true
-                                        trimMusicTo90s = false
-                                        onResetGenerated()
-                                        onCopiedNotice("Musique coupée à la fin de la voix avec fondu de 2 s !")
-                                    },
-                                    onUndoTrimToVoiceEnd = {
-                                        trimMusicToVoiceEnd = false
-                                        onResetGenerated()
-                                    },
-                                    onTrimMusicTo90s = {
-                                        trimMusicTo90s = true
-                                        trimMusicToVoiceEnd = false
-                                        onResetGenerated()
-                                        onCopiedNotice("Musique coupée à 1:30 pour Instagram Reels (fondu 2 s).")
-                                    },
-                                    onExtendScriptClicked = { extraSec ->
-                                        onExtendScriptForMusic(selectedClip, extraSec)
-                                    },
-                                    onApplyExtendedScript = {
-                                        onApplyExtendedScript(selectedClip)
-                                    },
-                                    onDismissExtendedScript = onDismissExtendedScript
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
-                                enabled = !isRendering,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("video_import_music_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.MusicNote,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    if (customMusicUri != null) "Changer de musique audio"
-                                    else "Importer ma musique du téléphone"
-                                )
-                            }
-                        }
+                        // MP3 import & beat-sync controls live prominently in Étape 2 above.
+                        Text(
+                            text = if (customMusicUri != null) {
+                                "Chanson MP3 active : ${customMusicTitle.ifBlank { "Musique importée" }} (modifiable à l’étape 2 ci-dessus)."
+                            } else {
+                                "Astuce : pour utiliser votre propre chanson MP3, importez-la à l’étape 2 ci-dessus."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
 
                         AnimatedVisibility(visible = ambientBed != AmbientBedStyle.NONE || customMusicUri != null) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -2708,8 +2647,9 @@ fun VideoStudioScreen(
                         onToggleFavorite = onToggleFavoriteTrack,
                         onSelectTrack = { pick ->
                             onStopTrackPreview()
-                            customMusicUri = null
-                            customMusicTitle = ""
+                            onUpdatePendingReelMedia {
+                                it.copy(customMusicUri = null, customMusicTitle = "")
+                            }
                             ambientBed = pick.matchingBed
                             ambientVolume = pick.recommendedVolume
                             onResetGenerated()

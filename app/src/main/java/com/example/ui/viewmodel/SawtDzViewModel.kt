@@ -2793,6 +2793,12 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun updatePendingReelMedia(transform: (com.example.data.model.PendingReelMediaDraft) -> com.example.data.model.PendingReelMediaDraft) {
+        _uiState.update { current ->
+            current.copy(pendingReelMedia = transform(current.pendingReelMedia))
+        }
+    }
+
     override fun onCleared() {
         expressJob?.cancel()
         videoRenderJob?.cancel()

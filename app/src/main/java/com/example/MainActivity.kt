@@ -658,6 +658,8 @@ private fun SawtDzAppRoot(
                             onSelectSilencePreset = viewModel::selectSilencePreset,
                             onSaveReelPerformance = viewModel::saveReelPerformanceEntry,
                             onOpenSeriesSheet = { viewModel.setSeriesSheetVisible(true) },
+                            pendingReelMedia = uiState.pendingReelMedia,
+                            onUpdatePendingReelMedia = viewModel::updatePendingReelMedia,
                             modifier = Modifier.weight(1f)
                         )
 

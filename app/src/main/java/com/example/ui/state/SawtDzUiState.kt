@@ -21,6 +21,7 @@ import com.example.data.model.HookAngle
 import com.example.data.model.HookAssistantPhase
 import com.example.data.model.HookGoal
 import com.example.data.model.HookPlatform
+import com.example.data.model.PendingReelMediaDraft
 import com.example.data.model.ReelAspectRatio
 import com.example.data.model.ReelDuration
 import com.example.data.model.ReelFullScriptKit
@@ -150,6 +151,7 @@ data class SawtDzUiState(
     val seriesError: String? = null,
     val savedHooks: List<SavedHookEntity> = emptyList(),
     val pendingVideoHookOverride: ViralHook? = null,
+    val pendingReelMedia: PendingReelMediaDraft = PendingReelMediaDraft(),
     val lastRecordedClip: AudioClipEntity? = null,
     val clips: List<AudioClipEntity> = emptyList(),
     val searchQuery: String = "",
