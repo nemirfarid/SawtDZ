@@ -14,6 +14,16 @@ set "HF_HUB_DISABLE_TELEMETRY=1"
 set "PYTHONUTF8=1"
 set "GRADIO_ANALYTICS_ENABLED=False"
 if /i "%~1"=="cpu" set "CUDA_VISIBLE_DEVICES=-1"
+netsh advfirewall firewall show rule name="SawtDZ PC" >nul 2>&1
+if errorlevel 1 (
+  echo.
+  echo  ##########################################################
+  echo   ATTENTION : le telephone ne pourra pas joindre ce PC.
+  echo   Double-clique d'abord sur 6-AUTORISER-TELEPHONE.bat
+  echo   ^(une seule fois^), puis relance 2-LANCER.bat.
+  echo  ##########################################################
+  echo.
+)
 echo  Demarrage de SawtDZ PC... la page va s'ouvrir dans ton navigateur.
 echo  L'adresse a ecrire dans l'appli SawtDZ va s'afficher ici.
 echo  Garde cette fenetre ouverte pendant que tu utilises l'appli.

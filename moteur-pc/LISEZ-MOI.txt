@@ -16,3 +16,10 @@ Voix (toutes gratuites, modèles libres, tout se fait sur le PC) :
    par exemple 192.168.1.20:7860. Si Windows demande l'accès au réseau, coche
    « Réseaux privés » puis « Autoriser ».
 3. Dans l'appli SawtDZ : Studio > bouton « Voix SawtDZ » > écris l'adresse > Tester.
+
+Si l'appli dit que le téléphone n'arrive pas jusqu'au PC :
+- Double-clique une fois sur 6-AUTORISER-TELEPHONE.bat et clique « Oui » : il ouvre le pare-feu
+  de Windows au téléphone, seulement depuis le Wi-Fi de la maison.
+- Vérifie que le téléphone est sur le Wi-Fi de la maison (pas la 4G, pas un Wi-Fi « invité »).
+- Essai simple : dans Chrome sur le téléphone, ouvre l'adresse affichée (ex. http://192.168.1.4:7860).
+  Si la page SawtDZ PC s'affiche, l'appli marchera aussi.

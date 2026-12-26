@@ -40,7 +40,7 @@ class SawtPcClient {
     suspend fun fetchState(address: String): PcEngineState {
         val base = normalizeAddress(address)
         val request = Request.Builder().url("$base/sawt/v1/etat").get().build()
-        val body = execute(quickClient, request, address).use { resp ->
+        val body = execute(quickClient, request, address, connecting = true).use { resp ->
             if (!resp.isSuccessful) throw IOException(httpError(resp))
             resp.body?.string().orEmpty()
         }
@@ -75,13 +75,13 @@ class SawtPcClient {
         }
     }
 
-    private suspend fun execute(client: OkHttpClient, request: Request, address: String): Response =
+    private suspend fun execute(client: OkHttpClient, request: Request, address: String, connecting: Boolean = false): Response =
         suspendCancellableCoroutine { cont ->
             val call = client.newCall(request)
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    if (cont.isActive) cont.resumeWithException(IOException(friendlyNetworkError(e, address), e))
+                    if (cont.isActive) cont.resumeWithException(IOException(friendlyNetworkError(e, address, connecting), e))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
@@ -119,10 +119,12 @@ class SawtPcClient {
             return "http://$a"
         }
 
-        fun friendlyNetworkError(e: Throwable, address: String): String = when (e) {
-            is ConnectException, is UnknownHostException ->
-                "Le PC ($address) ne répond pas. Vérifie que SawtDZ PC est lancé, que le téléphone est sur le même Wi-Fi, et que Windows a autorisé l'accès au réseau."
-            is SocketTimeoutException ->
+        fun friendlyNetworkError(e: Throwable, address: String, connecting: Boolean = false): String = when {
+            e is ConnectException || e is UnknownHostException ->
+                "Le PC ($address) refuse la connexion. Vérifie que la fenêtre de SawtDZ PC (2-LANCER.bat) est ouverte et que l'adresse est la bonne."
+            e is SocketTimeoutException && connecting ->
+                "Le téléphone n'arrive pas jusqu'au PC ($address). C'est presque toujours le pare-feu de Windows : sur le PC, double-clique une fois sur 6-AUTORISER-TELEPHONE.bat et réponds Oui. Vérifie aussi que le téléphone est sur le Wi-Fi de la maison, pas sur la 4G ni sur un Wi-Fi invité."
+            e is SocketTimeoutException ->
                 "Le PC met trop de temps à répondre. Laisse la fenêtre SawtDZ PC ouverte et réessaie."
             else -> "Connexion au PC impossible : ${e.localizedMessage ?: e.javaClass.simpleName}"
         }
