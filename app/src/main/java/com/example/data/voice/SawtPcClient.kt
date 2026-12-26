@@ -62,7 +62,7 @@ class SawtPcClient {
             .put("vitesse", config.speed.toDouble())
             .put("hauteur", config.pitch.toDouble())
             .put("sans_voyelles", stripVowels)
-            .put("qualite", "normale")
+            .put("qualite", if (config.fast) "rapide" else "normale")
         val request = Request.Builder()
             .url("$base/sawt/v1/parler")
             .post(json.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))

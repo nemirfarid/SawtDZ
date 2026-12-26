@@ -30,6 +30,10 @@ class SawtVoiceSettingsStore(context: Context) {
         get() = prefs.getLong("gap_ms", 700L)
         set(value) = prefs.edit().putLong("gap_ms", value.coerceIn(200L, 3000L)).apply()
 
+    var fastMode: Boolean
+        get() = prefs.getBoolean("fast_mode", false)
+        set(value) = prefs.edit().putBoolean("fast_mode", value).apply()
+
     private fun key(language: LessonLanguage, role: VoiceRole, field: String) = "role_${language.id}_${role.id}_$field"
 
     fun roleConfig(language: LessonLanguage, role: VoiceRole): RoleVoiceConfig {

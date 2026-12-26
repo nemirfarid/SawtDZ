@@ -81,7 +81,8 @@ object LessonScript {
     fun cacheKey(line: LessonLine, language: LessonLanguage, config: RoleVoiceConfig): String {
         val raw = listOf(
             line.spokenText, line.role.id, language.id, config.backend.id, config.pcVoiceId,
-            config.pcModel, "%.2f".format(java.util.Locale.US, config.speed), "%.2f".format(java.util.Locale.US, config.pitch)
+            config.pcModel, "%.2f".format(java.util.Locale.US, config.speed), "%.2f".format(java.util.Locale.US, config.pitch),
+            if (config.fast) "rapide" else "normale"
         ).joinToString("\u0001")
         val digest = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }.take(20)

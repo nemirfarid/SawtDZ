@@ -47,6 +47,7 @@ data class SawtVoixUiState(
     val lessonTitle: String = "",
     val lessonText: String = "",
     val gapMs: Long = 700L,
+    val fastMode: Boolean = false,
     val parseWarnings: List<String> = emptyList(),
     val sentenceCount: Int = 0,
     val cachedCount: Int = 0,
@@ -82,7 +83,8 @@ class SawtVoixViewModel(application: Application) : AndroidViewModel(application
             backend = store.lessonBackend,
             lessonTitle = store.lessonTitle,
             lessonText = store.lessonText,
-            gapMs = store.gapMs
+            gapMs = store.gapMs,
+            fastMode = store.fastMode
         )
     )
     val state: StateFlow<SawtVoixUiState> = _state.asStateFlow()
@@ -103,7 +105,7 @@ class SawtVoixViewModel(application: Application) : AndroidViewModel(application
         val s = _state.value
         val parsed = LessonScript.parse(s.lessonText)
         val cached = runCatching {
-            reader.countCached(parsed.lines, s.language, s.backend) { role -> store.roleConfig(s.language, role) }
+            reader.countCached(parsed.lines, s.language, s.backend) { role -> store.roleConfig(s.language, role).copy(fast = s.fastMode) }
         }.getOrDefault(0)
         _state.update {
             it.copy(parseWarnings = parsed.warnings.take(5), sentenceCount = parsed.spokenLines.size, cachedCount = cached)
@@ -171,6 +173,12 @@ class SawtVoixViewModel(application: Application) : AndroidViewModel(application
         refreshScriptInfo()
     }
 
+    fun setFastMode(enabled: Boolean) {
+        store.fastMode = enabled
+        _state.update { it.copy(fastMode = enabled) }
+        refreshScriptInfo()
+    }
+
     fun onGapChanged(ms: Long) {
         store.gapMs = ms
         _state.update { it.copy(gapMs = store.gapMs) }
@@ -216,7 +224,7 @@ class SawtVoixViewModel(application: Application) : AndroidViewModel(application
             }
             LessonLanguage.DARIJA -> "صحيت بزاف! جربو بيوتيزي، ساهلة وما تكلفكمش."
         }
-        val config = (s.roleConfigs[role] ?: store.roleConfig(s.language, role)).copy(backend = s.backend)
+        val config = (s.roleConfigs[role] ?: store.roleConfig(s.language, role)).copy(backend = s.backend, fast = s.fastMode)
         _state.update { it.copy(testingRole = role, errorMessage = null) }
         viewModelScope.launch {
             try {
@@ -261,7 +269,7 @@ class SawtVoixViewModel(application: Application) : AndroidViewModel(application
                     lines = parsed.lines,
                     language = s.language,
                     backend = s.backend,
-                    configFor = { role -> store.roleConfig(s.language, role) },
+                    configFor = { role -> store.roleConfig(s.language, role).copy(fast = s.fastMode) },
                     pcAddress = s.pcAddress,
                     gapMs = s.gapMs,
                     onProgress = { p -> _state.update { it.copy(progress = p) } }

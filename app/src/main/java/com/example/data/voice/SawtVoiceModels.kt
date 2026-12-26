@@ -63,7 +63,9 @@ data class RoleVoiceConfig(
     /** Vitesse de parole (1 = normale). */
     val speed: Float = 1.0f,
     /** Hauteur de la voix (1 = normale, 1,3 à 1,6 = voix d'enfant). */
-    val pitch: Float = 1.0f
+    val pitch: Float = 1.0f,
+    /** Mode rapide du PC : 2 fois plus vite, un peu moins naturel (arabe et darija). */
+    val fast: Boolean = false
 )
 
 object SawtVoiceDefaults {

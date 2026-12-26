@@ -40,6 +40,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -461,6 +462,19 @@ private fun LessonSection(
         )
         state.parseWarnings.forEach { w ->
             Text(w, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+        }
+        if (state.backend == VoiceBackend.PC) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Mode rapide", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "Arabe et darija 2 fois plus vite sur le PC, un peu moins naturel. Utile pour une leçon de 10 minutes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = state.fastMode, onCheckedChange = vm::setFastMode, enabled = !state.isReading)
+            }
         }
         var gap by remember(state.gapMs) { mutableFloatStateOf(state.gapMs / 1000f) }
         Text("Silence entre les phrases : ${fmt(gap)} s", style = MaterialTheme.typography.labelMedium)
