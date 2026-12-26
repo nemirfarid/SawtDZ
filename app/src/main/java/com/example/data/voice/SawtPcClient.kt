@@ -110,6 +110,11 @@ class SawtPcClient {
             require(a.isNotEmpty()) { "Écris d'abord l'adresse du PC (elle s'affiche dans la fenêtre de SawtDZ PC)." }
             a = a.removePrefix("http://").removePrefix("https://")
             a = a.substringBefore('/')
+            val host = a.substringBefore(':').lowercase()
+            require(!(host.startsWith("127.") || host == "localhost" || host == "0.0.0.0")) {
+                "$host est l'adresse du PC pour lui-même : le téléphone ne peut pas l'utiliser. " +
+                    "Écris l'adresse affichée en grand dans la fenêtre noire de SawtDZ PC (elle commence souvent par 192.168.)."
+            }
             if (!a.contains(':')) a = "$a:$DEFAULT_PORT"
             return "http://$a"
         }

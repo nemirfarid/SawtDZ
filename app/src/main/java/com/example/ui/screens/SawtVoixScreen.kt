@@ -168,7 +168,7 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
 private fun PcSection(state: SawtVoixUiState, vm: SawtVoixViewModel) {
     SectionCard("1. Ton PC (voix HD gratuites)") {
         Text(
-            "Lance SawtDZ PC sur l'ordinateur, puis écris l'adresse affichée dans sa fenêtre (ex. 192.168.1.20:7860). Le téléphone et le PC doivent être sur le même Wi-Fi.",
+            "Lance 2-LANCER.bat sur l'ordinateur, puis écris ici l'adresse affichée en grand dans la fenêtre noire (ex. 192.168.1.20:7860), pas 127.0.0.1. Le téléphone et le PC doivent être sur le même Wi-Fi.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -177,6 +177,7 @@ private fun PcSection(state: SawtVoixUiState, vm: SawtVoixViewModel) {
                 value = state.pcAddress,
                 onValueChange = vm::onAddressChanged,
                 label = { Text("Adresse du PC") },
+                placeholder = { Text("192.168.1.20:7860") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier

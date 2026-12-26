@@ -137,6 +137,7 @@ def etat():
         modeles.append({"id": cle, "nom": LIBELLES_MODELES[cle], "pret": kokoro_pret(), "langue": cle})
     return {
         "moteur": "SawtDZ PC",
+        "adresses": [f"{a}:{PORT}" for a in adresses_wifi()],
         "version": VERSION,
         "appareil": "carte graphique" if torch.cuda.is_available() else "processeur",
         "occupe": _occupe["depuis"] is not None,
@@ -252,6 +253,61 @@ def wav_bytes(wave, sr):
     return buf.getvalue()
 
 
+def adresses_wifi():
+    """Adresses IPv4 du PC sur le reseau local, la plus probable (Wi-Fi de la maison) en premier."""
+    import socket
+
+    trouvees = []
+    ip = vd.ip_locale()
+    if ip:
+        trouvees.append(ip)
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            trouvees.append(info[4][0])
+    except Exception:
+        pass
+    propres = []
+    for a in trouvees:
+        if a.startswith(("127.", "0.", "169.254.")) or a in propres:
+            continue
+        propres.append(a)
+
+    def rang(a):
+        if a.startswith("192.168."):
+            return 0
+        if a.startswith("10."):
+            return 1
+        return 2  # 172.x : souvent une carte virtuelle (WSL, VirtualBox)
+
+    return sorted(propres, key=rang)
+
+
+def texte_adresse():
+    adresses = adresses_wifi()
+    if not adresses:
+        return ("### Adresse introuvable\nBranche le PC au Wi-Fi de la maison, puis relance 2-LANCER.bat.")
+    autres = ""
+    if len(adresses) > 1:
+        autres = "\n\nSi ça ne marche pas, essaie : " + ", ".join(f"`{a}:{PORT}`" for a in adresses[1:])
+    return (
+        "## Adresse à écrire dans l'appli SawtDZ\n"
+        f"# `{adresses[0]}:{PORT}`\n"
+        "N'écris pas 127.0.0.1 : cette adresse ne marche que sur le PC lui-même. "
+        "Le téléphone doit être sur le même Wi-Fi que le PC." + autres
+    )
+
+
+def construire_page_complete():
+    import gradio as gr
+
+    outil = vd.construire_page()
+    with gr.Blocks(title="SawtDZ PC") as racine:
+        gr.Markdown("# SawtDZ PC\nLe moteur de voix de l'appli SawtDZ tourne sur ce PC.")
+        gr.Markdown(texte_adresse())
+        outil.render()
+    return racine
+
+
 def construire_api():
     from fastapi import FastAPI, HTTPException
     from fastapi.responses import JSONResponse, Response
@@ -324,17 +380,29 @@ def main():
     import uvicorn
 
     app = construire_api()
-    page = vd.construire_page().queue()
+    page = construire_page_complete().queue()
     app = gr.mount_gradio_app(app, page, path="/", show_error=True)
 
-    ip = vd.ip_locale()
-    print("\n" + "=" * 64)
-    print(" SawtDZ PC est pret.")
-    if ip:
-        print(f" Dans l'appli SawtDZ, ecris cette adresse :  {ip}:{PORT}")
-    print(f" Page de l'outil sur ce PC : http://127.0.0.1:{PORT}")
-    print(" Garde cette fenetre ouverte. Pour arreter : ferme-la.")
-    print("=" * 64 + "\n", flush=True)
+    adresses = adresses_wifi()
+    print("\n" + "#" * 64)
+    print("#")
+    print("#   SawtDZ PC est pret.")
+    print("#")
+    if adresses:
+        print("#   ADRESSE A ECRIRE DANS L'APPLI SAWTDZ (telephone) :")
+        print("#")
+        print(f"#        >>>   {adresses[0]}:{PORT}   <<<")
+        print("#")
+        for a in adresses[1:]:
+            print(f"#   (si ca ne marche pas : {a}:{PORT})")
+    else:
+        print("#   Aucune adresse Wi-Fi trouvee : branche le PC au Wi-Fi puis relance.")
+    print("#")
+    print("#   N'ecris PAS 127.0.0.1 dans l'appli : cette adresse ne marche")
+    print("#   que sur le PC lui-meme.")
+    print("#")
+    print("#   Garde cette fenetre ouverte. Pour arreter : ferme-la.")
+    print("#" * 64 + "\n", flush=True)
     if os.environ.get("VOIX_PAS_DE_NAVIGATEUR") != "1":
         threading.Timer(2.5, lambda: __import__("webbrowser").open(f"http://127.0.0.1:{PORT}")).start()
     uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")

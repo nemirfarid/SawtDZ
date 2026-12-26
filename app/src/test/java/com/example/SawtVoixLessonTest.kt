@@ -87,6 +87,10 @@ class SawtVoixLessonTest {
     fun pc_address_and_state_parsing() {
         assertEquals("http://192.168.1.20:7860", SawtPcClient.normalizeAddress(" 192.168.1.20 "))
         assertEquals("http://192.168.1.20:8000", SawtPcClient.normalizeAddress("http://192.168.1.20:8000/"))
+        listOf("127.0.0.1:7860", "http://localhost:7860", "0.0.0.0").forEach { bad ->
+            val msg = runCatching { SawtPcClient.normalizeAddress(bad) }.exceptionOrNull()?.message.orEmpty()
+            assertTrue("refusé : $bad", msg.contains("192.168."))
+        }
     }
 
     @Test
