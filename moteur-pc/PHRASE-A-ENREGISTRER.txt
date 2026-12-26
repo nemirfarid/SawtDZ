@@ -1,0 +1,7 @@
+﻿Phrase à faire lire (8 à 12 secondes, calmement, dans une pièce calme, sans musique) :
+
+صباح الخير! أنا رايحة للصالون نقص شعري ونديرلو البروشينغ. الكوافوز تاعي مليحة بزاف، وديما تستقبلني بالضحكة. من بعد نشرب قهوة مع صحاباتي.
+
+Ensuite, dans la page : dépose l'enregistrement dans « Ou ta propre voix »,
+et colle exactement cette phrase dans « Ce que dit la voix de référence ».
+La voix est gardée dans le dossier voix pour les fois suivantes.

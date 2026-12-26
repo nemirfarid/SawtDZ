@@ -112,6 +112,7 @@ private fun SawtDzAppRoot(
     var pendingExportVideo by remember { mutableStateOf<File?>(null) }
     var showPlayerSheet by remember { mutableStateOf(false) }
     var showFirebaseDiagnosticSheet by remember { mutableStateOf(false) }
+    var showSawtVoix by remember { mutableStateOf(false) }
 
     val activeClip = remember(playbackState.activeClipId, uiState.clips) {
         playbackState.activeClipId?.let { id ->
@@ -469,6 +470,7 @@ private fun SawtDzAppRoot(
                             onOpenSeriesSheet = { viewModel.setSeriesSheetVisible(true) },
                             onOpenSettings = { viewModel.setCreatorProfileSheetVisible(true) },
                             onOpenFirebaseDiagnostic = { showFirebaseDiagnosticSheet = true },
+                            onOpenSawtVoix = { showSawtVoix = true },
                             modifier = Modifier.weight(1f)
                         )
 
@@ -748,6 +750,13 @@ private fun SawtDzAppRoot(
                 viewModel.setCreatorProfileSheetVisible(false)
                 showFirebaseDiagnosticSheet = true
             }
+        )
+    }
+
+    if (showSawtVoix) {
+        com.example.ui.screens.SawtVoixScreen(
+            onDismiss = { showSawtVoix = false },
+            onCreateVideo = { clip -> viewModel.openReelCreator(clip) }
         )
     }
 

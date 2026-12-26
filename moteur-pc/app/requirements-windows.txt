@@ -1,0 +1,743 @@
+# Genere par uv : uv pip compile requirements.in --python-platform windows --python-version 3.11
+# (moteur F5-TTS/Habibi + kokoro-onnx pour le francais et l'anglais)
+accelerate==1.16.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+annotated-doc==0.0.7
+    # via
+    #   -r /tmp/reqin.txt
+    #   fastapi
+    #   typer
+annotated-types==0.8.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   pydantic
+antlr4-python3-runtime==4.9.3
+    # via
+    #   -r /tmp/reqin.txt
+    #   hydra-core
+    #   omegaconf
+anyio==4.16.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   cwevals
+    #   fastapi
+    #   gradio
+    #   httpx
+    #   starlette
+attrs==26.1.0
+    # via phonemizer
+audioread==3.1.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   librosa
+bitsandbytes==0.51.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+boto3==1.45.5
+    # via
+    #   -r /tmp/reqin.txt
+    #   cached-path
+botocore==1.45.5
+    # via
+    #   -r /tmp/reqin.txt
+    #   boto3
+    #   s3transfer
+brotli==1.2.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+cached-path==1.8.10
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+certifi==2026.11.20
+    # via
+    #   -r /tmp/reqin.txt
+    #   httpcore
+    #   httpx
+    #   requests
+cffi==2.1.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   cryptography
+    #   soundfile
+charset-normalizer==3.5.3
+    # via
+    #   -r /tmp/reqin.txt
+    #   requests
+click==8.5.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+    #   huggingface-hub
+    #   uvicorn
+    #   wandb
+cloudpickle==3.1.3
+    # via
+    #   -r /tmp/reqin.txt
+    #   joblib
+colorama==0.4.6
+    # via
+    #   -r /tmp/reqin.txt
+    #   loguru
+    #   tqdm
+    #   typer
+contourpy==1.3.3
+    # via
+    #   -r /tmp/reqin.txt
+    #   matplotlib
+cryptography==51.0.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   google-auth
+cwevals==0.0.1b3
+    # via
+    #   -r /tmp/reqin.txt
+    #   wandb
+cycler==0.12.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   matplotlib
+datasets==5.2.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+decorator==5.3.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   librosa
+dill==0.4.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   datasets
+    #   multiprocess
+distro==1.9.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   cwevals
+dlinfo==2.0.0
+    # via phonemizer
+einops==0.8.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   encodec
+    #   torch-einops-utils
+    #   vocos
+    #   x-transformers
+einx==0.4.3
+    # via
+    #   -r /tmp/reqin.txt
+    #   x-transformers
+ema-pytorch==0.8.5
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+encodec==0.1.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   vocos
+espeakng-loader==0.2.4
+    # via kokoro-onnx
+f5-tts==1.2.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   habibi-tts
+fastapi==0.168.3
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+filelock==3.32.7
+    # via
+    #   -r /tmp/reqin.txt
+    #   cached-path
+    #   datasets
+    #   huggingface-hub
+    #   torch
+flatbuffers==26.12.11
+    # via onnxruntime
+fonttools==4.69.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   matplotlib
+frozendict==2.5.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   einx
+fsspec==2026.9.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   datasets
+    #   gradio-client
+    #   huggingface-hub
+    #   torch
+google-api-core==2.46.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   google-cloud-core
+    #   google-cloud-storage
+google-auth==2.63.7
+    # via
+    #   -r /tmp/reqin.txt
+    #   google-api-core
+    #   google-cloud-core
+    #   google-cloud-storage
+google-cloud-core==2.9.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   google-cloud-storage
+google-cloud-storage==3.18.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   cached-path
+google-crc32c==1.9.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   google-cloud-storage
+    #   google-resumable-media
+google-resumable-media==2.11.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   google-cloud-storage
+googleapis-common-protos==1.76.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   google-api-core
+gradio==6.34.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+gradio-client==2.7.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+    #   hf-gradio
+groovy==0.1.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+h11==0.16.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   httpcore
+    #   uvicorn
+habibi-tts==0.1.4
+    # via -r /tmp/reqin.txt
+hf-gradio==0.4.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+hf-xet==1.8.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   huggingface-hub
+httpcore==1.0.9
+    # via
+    #   -r /tmp/reqin.txt
+    #   httpx
+httpx==0.29.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   cwevals
+    #   gradio
+    #   gradio-client
+    #   huggingface-hub
+    #   safehttpx
+huggingface-hub==1.33.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   accelerate
+    #   cached-path
+    #   datasets
+    #   gradio
+    #   gradio-client
+    #   tokenizers
+    #   transformers
+    #   vocos
+hydra-core==1.3.8
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+idna==3.22
+    # via
+    #   -r /tmp/reqin.txt
+    #   anyio
+    #   httpx
+    #   requests
+imageio-ffmpeg==0.8.2
+    # via -r /tmp/reqin.txt
+jinja2==3.1.6
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+    #   torch
+jmespath==1.1.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   boto3
+    #   botocore
+joblib==1.6.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   librosa
+    #   phonemizer
+    #   scikit-learn
+kiwisolver==1.5.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   matplotlib
+kokoro-onnx==0.7.0
+    # via -r /tmp/reqin.txt
+lazy-loader==0.6
+    # via
+    #   -r /tmp/reqin.txt
+    #   librosa
+librosa==0.11.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+llvmlite==0.50.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   numba
+loguru==0.8.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   x-transformers
+markdown-it-py==4.4.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   rich
+markupsafe==3.0.4
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+    #   jinja2
+matplotlib==3.11.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+mdurl==0.1.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   markdown-it-py
+meteorjson==3.13.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+mpmath==1.3.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   sympy
+msgpack==1.2.4
+    # via
+    #   -r /tmp/reqin.txt
+    #   librosa
+multiprocess==0.70.19
+    # via
+    #   -r /tmp/reqin.txt
+    #   datasets
+narwhals==2.31.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   scikit-learn
+networkx==3.6.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   torch
+numba==0.68.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   librosa
+numpy==2.4.6
+    # via
+    #   -r /tmp/reqin.txt
+    #   accelerate
+    #   bitsandbytes
+    #   contourpy
+    #   datasets
+    #   einx
+    #   encodec
+    #   gradio
+    #   kokoro-onnx
+    #   librosa
+    #   matplotlib
+    #   numba
+    #   onnxruntime
+    #   pandas
+    #   scikit-learn
+    #   scipy
+    #   soundfile
+    #   soxr
+    #   transformers
+    #   vocos
+omegaconf==2.3.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   hydra-core
+onnxruntime==1.32.0
+    # via kokoro-onnx
+opentelemetry-api==1.46.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   fastapi
+    #   google-api-core
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
+    #   wandb
+opentelemetry-exporter-otlp-proto-common==1.46.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   wandb
+opentelemetry-proto==1.46.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   opentelemetry-exporter-otlp-proto-common
+opentelemetry-sdk==1.46.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   wandb
+opentelemetry-semantic-conventions==0.67b2
+    # via
+    #   -r /tmp/reqin.txt
+    #   opentelemetry-sdk
+packaging==26.4
+    # via
+    #   -r /tmp/reqin.txt
+    #   accelerate
+    #   bitsandbytes
+    #   cached-path
+    #   datasets
+    #   gradio
+    #   gradio-client
+    #   huggingface-hub
+    #   hydra-core
+    #   lazy-loader
+    #   matplotlib
+    #   onnxruntime
+    #   pooch
+    #   transformers
+    #   wandb
+    #   x-transformers
+pandas==3.1.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   datasets
+    #   gradio
+phonemizer==3.6.0
+    # via kokoro-onnx
+pillow==13.0.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+    #   matplotlib
+platformdirs==4.16.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   pooch
+    #   wandb
+pooch==1.9.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   librosa
+proto-plus==1.29.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   google-api-core
+protobuf==7.37.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   google-api-core
+    #   googleapis-common-protos
+    #   onnxruntime
+    #   opentelemetry-proto
+    #   proto-plus
+    #   wandb
+psutil==7.2.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   accelerate
+pyarrow==26.0.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   datasets
+pyasn1==0.6.5
+    # via
+    #   -r /tmp/reqin.txt
+    #   pyasn1-modules
+pyasn1-modules==0.4.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   google-auth
+pycparser==3.12
+    # via
+    #   -r /tmp/reqin.txt
+    #   cffi
+pydantic==2.14.4
+    # via
+    #   -r /tmp/reqin.txt
+    #   cwevals
+    #   fastapi
+    #   gradio
+    #   typer
+    #   wandb
+pydantic-core==2.50.5
+    # via
+    #   -r /tmp/reqin.txt
+    #   pydantic
+pydub==0.25.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+    #   gradio
+pygments==2.21.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   rich
+pyparsing==3.3.4
+    # via
+    #   -r /tmp/reqin.txt
+    #   matplotlib
+pypinyin==0.56.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+python-dateutil==4.0.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   botocore
+    #   matplotlib
+    #   pandas
+python-multipart==0.0.37
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+pytz==2026.6
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+pyyaml==6.0.5
+    # via
+    #   -r /tmp/reqin.txt
+    #   accelerate
+    #   datasets
+    #   gradio
+    #   huggingface-hub
+    #   omegaconf
+    #   transformers
+    #   vocos
+    #   wandb
+regex==2026.12.19
+    # via
+    #   -r /tmp/reqin.txt
+    #   transformers
+requests==2.34.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   cached-path
+    #   google-api-core
+    #   google-cloud-storage
+    #   pooch
+    #   wandb
+rich==13.9.4
+    # via
+    #   -r /tmp/reqin.txt
+    #   cached-path
+    #   typer
+rjieba==0.2.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+s3transfer==0.19.4
+    # via
+    #   -r /tmp/reqin.txt
+    #   boto3
+safehttpx==0.1.9
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+safetensors==0.8.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   accelerate
+    #   f5-tts
+    #   transformers
+scikit-learn==1.9.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   librosa
+scipy==1.17.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   librosa
+    #   scikit-learn
+    #   torchdiffeq
+    #   vocos
+semantic-version==2.10.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+shellingham==1.5.4
+    # via
+    #   -r /tmp/reqin.txt
+    #   typer
+sniffio==1.3.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   cwevals
+soundfile==0.14.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+    #   librosa
+soxr==1.2.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   librosa
+starlette==1.11.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   fastapi
+    #   gradio
+sympy==1.14.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   einx
+    #   torch
+threadpoolctl==3.8.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   scikit-learn
+tokenizers==0.23.3
+    # via
+    #   -r /tmp/reqin.txt
+    #   transformers
+tomli==2.5.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+tomlkit==0.14.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+torch==2.8.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   accelerate
+    #   bitsandbytes
+    #   ema-pytorch
+    #   encodec
+    #   f5-tts
+    #   habibi-tts
+    #   torch-einops-utils
+    #   torchaudio
+    #   torchdiffeq
+    #   vocos
+    #   x-transformers
+torch-einops-utils==0.2.11
+    # via
+    #   -r /tmp/reqin.txt
+    #   x-transformers
+torchaudio==2.8.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   encodec
+    #   f5-tts
+    #   vocos
+torchcodec==1.0.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+torchdiffeq==0.2.5
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+tqdm==4.70.2
+    # via
+    #   -r /tmp/reqin.txt
+    #   datasets
+    #   f5-tts
+    #   huggingface-hub
+    #   transformers
+transformers==5.24.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+    #   transformers-stream-generator
+transformers-stream-generator==0.0.5
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+typer==0.29.5
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+    #   hf-gradio
+    #   transformers
+typing-extensions==4.16.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   anyio
+    #   cwevals
+    #   fastapi
+    #   gradio
+    #   gradio-client
+    #   huggingface-hub
+    #   librosa
+    #   opentelemetry-api
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
+    #   phonemizer
+    #   pydantic
+    #   pydantic-core
+    #   soundfile
+    #   starlette
+    #   torch
+    #   typing-inspection
+    #   wandb
+typing-inspection==0.4.5
+    # via
+    #   -r /tmp/reqin.txt
+    #   fastapi
+    #   pydantic
+tzdata==2026.6
+    # via
+    #   -r /tmp/reqin.txt
+    #   pandas
+    #   python-dateutil
+unidecode==1.4.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+urllib3==2.8.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   botocore
+    #   requests
+uvicorn==0.58.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   gradio
+vocos==0.1.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+wandb==0.32.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+win32-setctime==1.2.1
+    # via
+    #   -r /tmp/reqin.txt
+    #   loguru
+x-transformers==2.31.20
+    # via
+    #   -r /tmp/reqin.txt
+    #   f5-tts
+xxhash==4.1.0
+    # via
+    #   -r /tmp/reqin.txt
+    #   datasets
+    #   wandb

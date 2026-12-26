@@ -211,6 +211,7 @@ enum class ClipCategory(val id: String, val labelFr: String) {
     STORY("story", "Storytelling"),
     MESSAGE("message", "Messages"),
     PODCAST("podcast", "Podcast"),
+    LESSONS("lecons", "Leçons"),
     GENERAL("general", "Général");
 
     companion object {
@@ -245,6 +246,7 @@ enum class ExportFormat(
 enum class ClipSourceKind(val id: String, val labelFr: String) {
     AI_TTS("ai_tts", "IA"),
     LOCAL_TTS("local_tts", "Hors-ligne"),
+    PC_TTS("pc_tts", "PC SawtDZ"),
     MIC_RECORDING("mic_recording", "Vocal");
 
     companion object {
@@ -254,6 +256,7 @@ enum class ClipSourceKind(val id: String, val labelFr: String) {
 
 enum class VoiceEngineMode(val id: String, val labelFr: String) {
     AI_CLOUD("ai_cloud", "Studio IA"),
+    PC_SAWT("pc_sawt", "PC darija HD"),
     LOCAL_DEVICE("local_device", "Hors-ligne")
 }
 

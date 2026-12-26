@@ -1,0 +1,95 @@
+name: SawtDZ voix (APK de test + moteur PC)
+
+# Branche de test des voix SawtDZ : compile un APK installable et vérifie que le moteur
+# SawtDZ PC fabrique bien les voix (darija, arabe d'école, français, anglais) avec les vrais modèles.
+# main n'est pas touché.
+
+on:
+  push:
+    branches: [voix-sawtdz]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sawtdz-voix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      # debug.keystore n'est pas dans le dépôt : clé jetable pour signer l'APK de test.
+      - name: Créer une clé de signature de test
+        run: |
+          keytool -genkeypair -v -keystore debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Ajouter la configuration Firebase (secret facultatif)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          else
+            echo "::notice::Sans google-services.json : Studio IA (Gemini) ne marchera pas, les voix SawtDZ (PC et téléphone) oui."
+          fi
+
+      - name: Tests des voix SawtDZ
+        run: gradle :app:testDebugUnitTest --tests 'com.example.SawtVoixLessonTest' --no-configuration-cache --stacktrace
+
+      - name: Compiler l'APK de test
+        run: gradle :app:assembleDebug --no-configuration-cache --stacktrace
+
+      - name: Renommer l'APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk SawtDZ-voix-test.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SawtDZ-voix-APK-test
+          path: SawtDZ-voix-test.apk
+          retention-days: 14
+
+  moteur-pc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Installer le moteur (version processeur)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng > /dev/null
+          python -m pip install -q --upgrade pip
+          pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q f5-tts==1.2.0 habibi-tts==0.1.4 gradio==6.34.0 kokoro-onnx==0.7.0 imageio-ffmpeg soundfile
+
+      - name: Essai réel des voix (darija, arabe d'école, enfant, français, anglais)
+        env:
+          VOIX_PAS_DE_NAVIGATEUR: '1'
+          VOIX_PORT: '7861'
+        run: python moteur-pc/tests/essai_moteur.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: essai-moteur-pc
+          path: essai-moteur-pc/
+          retention-days: 7

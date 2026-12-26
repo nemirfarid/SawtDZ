@@ -1,0 +1,18 @@
+SawtDZ PC : le moteur de voix gratuit de l'appli SawtDZ
+=======================================================
+
+Ce dossier remplace l'outil « Voix darija » : c'est le même outil, qui sait en plus
+répondre à l'appli SawtDZ du téléphone (même Wi-Fi) et parler français et anglais.
+
+Voix (toutes gratuites, modèles libres, tout se fait sur le PC) :
+- Darija algérienne : KasbahTTS (licence MIT), ou Habibi ALG (Apache 2.0).
+- Arabe standard d'école, avec la voix de la maîtresse : Habibi MSA (Apache 2.0).
+- Français et anglais : Kokoro 82M (Apache 2.0).
+- Enfants (Amine, Salma) : une voix d'adulte rendue plus aiguë. Aucune voix d'enfant réel.
+
+1. Double-clique sur 1-INSTALLER.bat (une seule fois ; si l'outil était déjà installé,
+   il ajoute seulement le français et l'anglais).
+2. Double-clique sur 2-LANCER.bat. La fenêtre noire affiche l'adresse à écrire dans l'appli,
+   par exemple 192.168.1.20:7860. Si Windows demande l'accès au réseau, coche
+   « Réseaux privés » puis « Autoriser ».
+3. Dans l'appli SawtDZ : Studio > bouton « Voix SawtDZ » > écris l'adresse > Tester.

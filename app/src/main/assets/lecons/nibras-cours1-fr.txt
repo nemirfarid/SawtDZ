@@ -1,0 +1,116 @@
+# NIBRAS ACADEMY - leçon n°1 : Dans la cour de l'école (version française)
+# voix | texte  (maitresse, salma, amine ou narrateur)
+# Adaptée, pas traduite mot à mot : le son « s » et l'écriture de gauche à droite.
+
+# --- intro ---
+maitresse | Bonjour, mes petits amis !
+maitresse | Je suis Nouri, la petite lanterne, ton ami de Nibras Académie.
+maitresse | Aujourd'hui, nous apprenons une jolie leçon : dans la cour de l'école.
+maitresse | Prépare tes yeux pour regarder, tes oreilles pour écouter, et tes doigts pour dessiner.
+maitresse | Répète avec moi : dans la cour de l'école.
+maitresse | Bravo ! Allons-y.
+# --- observe ---
+maitresse | Première étape : j'observe.
+maitresse | Regarde bien cette image. Voici la cour de l'école.
+maitresse | Que vois-tu dans la cour ? Réfléchis un peu, puis dis ce que tu vois.
+maitresse | Bravo ! Découvrons ensemble ce qu'il y a dans la cour.
+maitresse | Voici l'école. Elle a beaucoup de classes, où nous apprenons chaque jour.
+maitresse | Répète avec moi : l'école.
+maitresse | Et voici le drapeau national. Il est vert et blanc, avec un croissant et une étoile rouges.
+maitresse | Répète avec moi : le drapeau.
+maitresse | Et voici un grand arbre. Nous nous asseyons à son ombre pendant la récréation.
+maitresse | Répète avec moi : l'arbre.
+maitresse | Et voici la cloche. Quand elle sonne, nous rentrons en classe.
+maitresse | Répète avec moi : la cloche.
+maitresse | Et voici la maîtresse. Elle sourit et accueille les élèves.
+maitresse | Répète avec moi : la maîtresse.
+maitresse | Et voici un ballon de toutes les couleurs. Nous jouons avec dans la cour.
+maitresse | Répète avec moi : le ballon.
+maitresse | Et voici un cartable. Nous y rangeons nos livres et nos cahiers.
+maitresse | Répète avec moi : le cartable.
+maitresse | Et maintenant, un petit jeu. Où est l'arbre ? Montre-le avec ton doigt.
+maitresse | Oui ! L'arbre est ici.
+maitresse | Où est la cloche ? Montre-la.
+maitresse | Bravo ! La cloche est ici.
+maitresse | Où est le ballon ?
+maitresse | Super ! Le ballon est ici.
+maitresse | Dans la cour, deux nouveaux élèves font connaissance. Écoute-les.
+amine | Bonjour ! Je m'appelle Amine.
+salma | Bonjour ! Je m'appelle Salma.
+amine | Je suis en première année.
+salma | Moi aussi ! Viens, on joue ensemble.
+maitresse | Comment s'appelle le garçon ?
+maitresse | Il s'appelle Amine.
+maitresse | Et comment s'appelle la fille ?
+maitresse | Elle s'appelle Salma.
+maitresse | Maintenant, c'est ton tour. Dis : bonjour, je m'appelle... puis dis ton prénom.
+maitresse | Quel joli prénom ! Enchantée.
+# --- listen ---
+maitresse | Deuxième étape : j'écoute et je reconnais.
+maitresse | Ferme un peu les yeux, et écoute bien les bruits de la cour.
+maitresse | Quel est ce bruit ?
+maitresse | C'est la cloche ! La cloche nous dit : allez, en classe.
+maitresse | Et ça, quel est ce bruit ?
+maitresse | C'est l'oiseau ! Il chante en haut de l'arbre.
+maitresse | Et ce bruit-là ?
+maitresse | C'est le ballon ! Il rebondit dans la cour.
+maitresse | Et le dernier bruit ?
+maitresse | C'est le sifflet ! Le maître de sport siffle avec.
+maitresse | Bravo ! Et maintenant, le jeu des mains.
+maitresse | Tape une fois dans tes mains quand tu entends un mot avec le son « s » : sss, sss, sss.
+maitresse | Sac.
+maitresse | Oui ! Sac, il y a le son « s ». Tape dans tes mains !
+maitresse | Ballon.
+maitresse | Non. Ballon, il n'y a pas le son « s ».
+maitresse | Salma.
+maitresse | Oui ! Salma, il y a le son « s ». Tape dans tes mains !
+maitresse | Arbre.
+maitresse | Non. Arbre, il n'y a pas le son « s ».
+maitresse | Classe.
+maitresse | Oui ! Classe, il y a le son « s ». Tape dans tes mains !
+maitresse | Tu écoutes très bien. Bravo !
+# --- updown ---
+maitresse | Troisième étape : au-dessus, et en dessous.
+maitresse | Regarde l'oiseau. L'oiseau est au-dessus de l'arbre.
+maitresse | Lève ton doigt vers le haut, et dis : au-dessus.
+maitresse | Et regarde le chat. Le chat est en dessous de l'arbre.
+maitresse | Baisse ton doigt vers le bas, et dis : en dessous.
+maitresse | Bougeons un peu ! Lève-toi.
+maitresse | Mets tes mains au-dessus de ta tête !
+maitresse | Mets tes mains en dessous de ton menton !
+maitresse | Encore une fois : au-dessus !
+maitresse | En dessous !
+maitresse | Excellent ! Assieds-toi maintenant, et jouons aux questions.
+maitresse | Où est le ballon ? Au-dessus du banc, ou en dessous du banc ?
+maitresse | Le ballon est en dessous du banc. Bravo !
+maitresse | Où est le cartable ? Au-dessus de la table, ou en dessous de la table ?
+maitresse | Le cartable est au-dessus de la table. Super !
+maitresse | Où est le soleil ? Au-dessus de l'école, ou en dessous de l'école ?
+maitresse | Le soleil est au-dessus de l'école. Génial !
+maitresse | Où est le chat ? Au-dessus du banc, ou en dessous du banc ?
+maitresse | Le chat est en dessous du banc. Tu es un champion !
+maitresse | Et maintenant, où est l'oiseau ?
+maitresse | L'oiseau est au-dessus du banc. Bravo !
+# --- trace ---
+maitresse | Quatrième étape : je dessine de gauche à droite.
+maitresse | En français, on écrit et on dessine de gauche à droite.
+maitresse | Lève ta main gauche. C'est la gauche.
+maitresse | Et l'autre côté, c'est la droite.
+maitresse | On commence toujours par le point vert, à gauche.
+maitresse | Aide le ballon à arriver jusqu'à Amine. Pose ton doigt sur le point vert, et trace une ligne droite.
+maitresse | Bravo ! Encore une fois, doucement.
+maitresse | L'oiseau vole jusqu'à l'arbre. Trace son chemin : une ligne en vagues, comme les vagues de la mer.
+maitresse | Super ! Ta main bouge comme un oiseau.
+maitresse | Salma monte l'escalier vers la classe. Dessine l'escalier : en haut, en bas, en haut, en bas.
+maitresse | Bravo ! L'escalier est prêt.
+maitresse | Et maintenant, le ballon rebondit dans la cour. Dessine ses rebonds : un pont, puis un pont, puis un pont.
+maitresse | Excellent ! Prends une feuille et un crayon, et dessine ces lignes de gauche à droite.
+# --- end ---
+maitresse | Bravo, champion ! Tu as fini la leçon !
+maitresse | Tu as gagné quatre étoiles : l'étoile de l'observation, l'étoile de l'écoute, l'étoile du dessus et du dessous, et l'étoile du dessin.
+maitresse | Rappelons-nous ce que nous avons appris.
+maitresse | Un : dans la cour de l'école, il y a le drapeau, l'arbre, la cloche et la maîtresse.
+maitresse | Deux : l'oiseau est au-dessus de l'arbre, et le chat est en dessous de l'arbre.
+maitresse | Trois : en français, on dessine et on écrit de gauche à droite.
+maitresse | Dans la prochaine leçon, nous découvrirons mes affaires d'école.
+maitresse | Au revoir, mes amis ! À bientôt.

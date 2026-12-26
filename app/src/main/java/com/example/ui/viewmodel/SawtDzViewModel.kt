@@ -104,6 +104,8 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
     private val sceneImageService = SceneImageAiService()
     private val viralTrendService = ViralTrendAiService()
     private val localTtsEngine = LocalTtsEngine(application.applicationContext)
+    private val sawtPcClient = com.example.data.voice.SawtPcClient()
+    private val sawtVoiceStore = com.example.data.voice.SawtVoiceSettingsStore(application.applicationContext)
     private val voiceRecorder = LocalVoiceRecorder()
     private val database = AppDatabase.getInstance(application.applicationContext)
     private val creatorProfileStore = CreatorProfileStore(application.applicationContext)
@@ -479,6 +481,10 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
             generateSpeechLocal()
             return
         }
+        if (snapshot.engineMode == VoiceEngineMode.PC_SAWT) {
+            generateSpeechPc()
+            return
+        }
         if (snapshot.phase is StudioPhase.Adapting || snapshot.phase is StudioPhase.Synthesizing) return
 
         viewModelScope.launch {
@@ -554,6 +560,10 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
             generateSpeechLocal()
             return
         }
+        if (snapshot.engineMode == VoiceEngineMode.PC_SAWT) {
+            generateSpeechPc()
+            return
+        }
         val directText = snapshot.darijaArabic.trim().ifBlank { snapshot.sourceText.trim() }
         if (directText.isEmpty()) {
             _uiState.update {
@@ -606,6 +616,66 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                 Log.e(TAG, "Direct TTS failed", e)
                 _uiState.update {
                     it.copy(phase = StudioPhase.Error(aiService.friendlyErrorMessage(e)))
+                }
+            }
+        }
+    }
+
+    /** Voix darija HD fabriquée par SawtDZ PC (KasbahTTS) sur l'ordinateur, en Wi-Fi. */
+    private fun generateSpeechPc() {
+        val snapshot = _uiState.value
+        val textToSpeak = snapshot.darijaArabic.trim().ifBlank { snapshot.sourceText.trim() }
+        if (textToSpeak.isEmpty()) {
+            _uiState.update { it.copy(phase = StudioPhase.Error("Écris d'abord le texte darija (en lettres arabes).")) }
+            return
+        }
+        val address = sawtVoiceStore.pcAddress
+        if (address.isBlank()) {
+            _uiState.update {
+                it.copy(phase = StudioPhase.Error("Écris d'abord l'adresse du PC : bouton « Voix SawtDZ » en haut du Studio."))
+            }
+            return
+        }
+        if (snapshot.phase is StudioPhase.Adapting || snapshot.phase is StudioPhase.Synthesizing) return
+        val config = sawtVoiceStore.roleConfig(
+            com.example.data.voice.LessonLanguage.DARIJA,
+            com.example.data.voice.VoiceRole.MAITRESSE
+        ).let { base -> base.copy(speed = (base.speed * snapshot.selectedPace.localRateMultiplier).coerceIn(0.7f, 1.4f)) }
+        viewModelScope.launch {
+            _uiState.update { it.copy(phase = StudioPhase.Synthesizing) }
+            try {
+                val bytes = sawtPcClient.speak(address, textToSpeak, config)
+                val parsedAudio = WavAudioUtils.normalizeToWav(bytes, "audio/wav")
+                val title = snapshot.clipTitle.trim()
+                    .ifBlank { textToSpeak.take(28).trim() }
+                    .ifBlank { "Voix darija PC" }
+                val savedClip = repository.saveGeneratedClip(
+                    title = title,
+                    sourceText = snapshot.sourceText.trim().ifBlank { textToSpeak },
+                    darijaArabic = textToSpeak,
+                    darijaArabizi = snapshot.darijaArabizi.trim(),
+                    voiceId = "pc:${config.pcVoiceId}",
+                    dialect = snapshot.selectedDialect,
+                    tone = snapshot.selectedTone,
+                    parsedAudio = parsedAudio,
+                    sourceKind = ClipSourceKind.PC_TTS,
+                    category = snapshot.selectedCategory
+                )
+                _uiState.update {
+                    it.copy(
+                        phase = StudioPhase.Idle,
+                        clipTitle = title,
+                        lastGeneratedClip = savedClip,
+                        toastMessage = "Voix darija fabriquée par le PC !"
+                    )
+                }
+                player.togglePlay(savedClip.id, savedClip.filePath, savedClip.durationMs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "PC TTS failed", e)
+                _uiState.update {
+                    it.copy(phase = StudioPhase.Error(e.localizedMessage ?: "Le PC n'a pas pu fabriquer la voix."))
                 }
             }
         }

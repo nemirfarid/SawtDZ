@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SawtDZ PC tourne sur l'ordinateur de la maison et répond en http (sans certificat)
+  sur le Wi-Fi local, à une adresse qu'on ne connaît pas à l'avance (ex. 192.168.1.20).
+  Le trafic http est donc permis ; Firebase et les autres services restent en https.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

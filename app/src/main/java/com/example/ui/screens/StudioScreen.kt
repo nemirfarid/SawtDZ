@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -142,6 +143,7 @@ fun StudioScreen(
     onOpenSeriesSheet: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenFirebaseDiagnostic: () -> Unit = {},
+    onOpenSawtVoix: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -200,6 +202,21 @@ fun StudioScreen(
                             modifier = Modifier.testTag("preset_chip_${preset.id}")
                         )
                     }
+                }
+                Button(
+                    onClick = onOpenSawtVoix,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("studio_open_sawt_voix_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoStories,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Voix SawtDZ · Leçons AR / FR / EN", fontWeight = FontWeight.SemiBold)
                 }
                 FilledTonalButton(
                     onClick = onOpenDialogueSheet,
@@ -539,6 +556,16 @@ fun StudioScreen(
                                 color = MaterialTheme.colorScheme.secondary
                             )
                         }
+                        if (uiState.engineMode == VoiceEngineMode.PC_SAWT) {
+                            Text(
+                                text = "Voix darija algérienne gratuite, fabriquée par SawtDZ PC sur ton ordinateur (même Wi-Fi). Écris ton texte en arabe, sans chiffres ni lettres latines.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                            TextButton(onClick = onOpenSawtVoix) {
+                                Text("Adresse du PC et choix de la voix")
+                            }
+                        }
                     }
 
                     // Action Buttons
@@ -571,7 +598,7 @@ fun StudioScreen(
 
                         Button(
                             onClick = {
-                                if (uiState.engineMode == VoiceEngineMode.LOCAL_DEVICE || uiState.darijaArabic.isNotBlank()) {
+                                if (uiState.engineMode != VoiceEngineMode.AI_CLOUD || uiState.darijaArabic.isNotBlank()) {
                                     onSpeakDirectClicked()
                                 } else {
                                     onAdaptAndSpeakClicked()
@@ -605,6 +632,7 @@ fun StudioScreen(
                             Text(
                                 text = when {
                                     uiState.engineMode == VoiceEngineMode.LOCAL_DEVICE -> "Générer hors-ligne"
+                                    uiState.engineMode == VoiceEngineMode.PC_SAWT -> "Générer avec le PC"
                                     uiState.darijaArabic.isNotBlank() -> stringResource(R.string.action_generate)
                                     else -> stringResource(R.string.action_adapt_and_speak)
                                 },

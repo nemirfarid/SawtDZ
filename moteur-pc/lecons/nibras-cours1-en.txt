@@ -1,0 +1,116 @@
+# NIBRAS ACADEMY - lesson 1: In the school playground (English version)
+# voice | text  (maitresse = teacher, salma, amine or narrateur)
+# Adapted, not translated word for word: the "s" sound and writing from left to right.
+
+# --- intro ---
+maitresse | Hello, my little friends!
+maitresse | I'm Nouri, the little lantern, your friend from Nibras Academy.
+maitresse | Today we have a lovely lesson: in the school playground.
+maitresse | Get your eyes ready to look, your ears ready to listen, and your fingers ready to draw.
+maitresse | Say it with me: in the school playground.
+maitresse | Well done! Let's go.
+# --- observe ---
+maitresse | Step one: I look.
+maitresse | Look carefully at this picture. This is the school playground.
+maitresse | What can you see in the playground? Think for a moment, then say what you see.
+maitresse | Well done! Let's find out together what is in the playground.
+maitresse | This is the school. It has lots of classrooms, where we learn every day.
+maitresse | Say it with me: the school.
+maitresse | And this is the national flag. It is green and white, with a red crescent and a red star.
+maitresse | Say it with me: the flag.
+maitresse | And this is a big tree. We sit in its shade at break time.
+maitresse | Say it with me: the tree.
+maitresse | And this is the bell. When it rings, we go into class.
+maitresse | Say it with me: the bell.
+maitresse | And this is the teacher. She smiles and welcomes the pupils.
+maitresse | Say it with me: the teacher.
+maitresse | And this is a colourful ball. We play with it in the playground.
+maitresse | Say it with me: the ball.
+maitresse | And this is a school bag. We put our books and notebooks in it.
+maitresse | Say it with me: the school bag.
+maitresse | And now, a little game. Where is the tree? Point to it with your finger.
+maitresse | Yes! The tree is here.
+maitresse | Where is the bell? Point to it.
+maitresse | Well done! The bell is here.
+maitresse | Where is the ball?
+maitresse | Great! The ball is here.
+maitresse | In the playground, two new pupils are meeting each other. Listen to them.
+amine | Good morning! I'm Amine.
+salma | Good morning! I'm Salma.
+amine | I'm in first grade.
+salma | Me too! Let's play together.
+maitresse | What is the boy's name?
+maitresse | His name is Amine.
+maitresse | And what is the girl's name?
+maitresse | Her name is Salma.
+maitresse | Now it's your turn. Say: good morning, I'm... and then say your name.
+maitresse | What a lovely name! Nice to meet you.
+# --- listen ---
+maitresse | Step two: I listen and I recognise.
+maitresse | Close your eyes for a moment, and listen carefully to the sounds of the playground.
+maitresse | What is this sound?
+maitresse | It's the bell! The bell tells us: time to go to class.
+maitresse | And this one, what is this sound?
+maitresse | It's the bird! It sings at the top of the tree.
+maitresse | And this sound?
+maitresse | It's the ball! It bounces in the playground.
+maitresse | And the last sound?
+maitresse | It's the whistle! The sports teacher blows it.
+maitresse | Well done! And now, the clapping game.
+maitresse | Clap once when you hear a word with the "s" sound: sss, sss, sss.
+maitresse | Sun.
+maitresse | Yes! Sun has the "s" sound. Clap!
+maitresse | Ball.
+maitresse | No. Ball does not have the "s" sound.
+maitresse | Salma.
+maitresse | Yes! Salma has the "s" sound. Clap!
+maitresse | Tree.
+maitresse | No. Tree does not have the "s" sound.
+maitresse | School.
+maitresse | Yes! School has the "s" sound. Clap!
+maitresse | You listen very well. Bravo!
+# --- updown ---
+maitresse | Step three: above, and below.
+maitresse | Look at the bird. The bird is above the tree.
+maitresse | Point your finger up, and say: above.
+maitresse | And look at the cat. The cat is below the tree.
+maitresse | Point your finger down, and say: below.
+maitresse | Let's move a little! Stand up.
+maitresse | Put your hands above your head!
+maitresse | Put your hands below your chin!
+maitresse | One more time: above!
+maitresse | Below!
+maitresse | Excellent! Now sit down, and let's play the question game.
+maitresse | Where is the ball? Above the bench, or below the bench?
+maitresse | The ball is below the bench. Well done!
+maitresse | Where is the school bag? Above the table, or below the table?
+maitresse | The school bag is above the table. Bravo!
+maitresse | Where is the sun? Above the school, or below the school?
+maitresse | The sun is above the school. Wonderful!
+maitresse | Where is the cat? Above the bench, or below the bench?
+maitresse | The cat is below the bench. You're a star!
+maitresse | And now, where is the bird?
+maitresse | The bird is above the bench. Well done!
+# --- trace ---
+maitresse | Step four: I draw from left to right.
+maitresse | In English, we write and draw from left to right.
+maitresse | Raise your left hand. This is left.
+maitresse | And the other side is right.
+maitresse | We always start from the green dot, on the left.
+maitresse | Help the ball get to Amine. Put your finger on the green dot, and draw a straight line.
+maitresse | Well done! Once more, slowly.
+maitresse | The bird is flying to the tree. Draw its path: a wavy line, like the waves of the sea.
+maitresse | Great! Your hand moves like a bird.
+maitresse | Salma is climbing the stairs to the classroom. Draw the stairs: up, down, up, down.
+maitresse | Bravo! The stairs are ready.
+maitresse | And now, the ball is bouncing in the playground. Draw its bounces: a bridge, then a bridge, then a bridge.
+maitresse | Excellent! Take a sheet of paper and a pencil, and draw these lines from left to right.
+# --- end ---
+maitresse | Well done, champion! You have finished the lesson!
+maitresse | You won four stars: the looking star, the listening star, the above and below star, and the drawing star.
+maitresse | Let's remember what we learned.
+maitresse | One: in the school playground, there is the flag, the tree, the bell and the teacher.
+maitresse | Two: the bird is above the tree, and the cat is below the tree.
+maitresse | Three: in English, we draw and write from left to right.
+maitresse | In the next lesson, we will discover my school things.
+maitresse | Goodbye, my friends! See you soon.

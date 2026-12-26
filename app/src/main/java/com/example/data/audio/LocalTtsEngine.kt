@@ -134,6 +134,68 @@ class LocalTtsEngine(private val context: Context) {
         }
     }
 
+    /**
+     * Voix SawtDZ sur le téléphone : lit un texte dans la première langue disponible de la liste,
+     * avec une hauteur et une vitesse choisies (hauteur 1,4 à 1,7 = voix d'enfant).
+     */
+    suspend fun synthesizeWithParams(
+        text: String,
+        localeTags: List<String>,
+        pitch: Float,
+        rate: Float
+    ): ParsedAudio {
+        val engine = withTimeout(10_000L) { ensureInitialized() }
+        val chosen = localeTags.map { Locale.forLanguageTag(it) }.firstOrNull { locale ->
+            engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE
+        } ?: throw IllegalStateException(
+            "Le téléphone n'a pas de voix pour cette langue. Installe-la dans Paramètres > Synthèse vocale (Google)."
+        )
+        withContext(Dispatchers.Main) {
+            engine.language = chosen
+            engine.setSpeechRate(rate.coerceIn(0.5f, 2.0f))
+            engine.setPitch(pitch.coerceIn(0.5f, 2.0f))
+        }
+        val tempFile = withContext(Dispatchers.IO) {
+            File(context.cacheDir, "sawt_tts_${UUID.randomUUID()}.wav")
+        }
+        return try {
+            withTimeout(120_000L) {
+                suspendCancellableCoroutine<Unit> { cont ->
+                    val utteranceId = UUID.randomUUID().toString()
+                    engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(id: String?) {}
+                        override fun onDone(id: String?) {
+                            if (id == utteranceId && cont.isActive) cont.resume(Unit)
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(id: String?) {
+                            if (id == utteranceId && cont.isActive) {
+                                cont.resumeWithException(IllegalStateException("Échec de la voix du téléphone."))
+                            }
+                        }
+
+                        override fun onError(id: String?, errorCode: Int) {
+                            if (id == utteranceId && cont.isActive) {
+                                cont.resumeWithException(IllegalStateException("Erreur de la voix du téléphone (code $errorCode)."))
+                            }
+                        }
+                    })
+                    val result = engine.synthesizeToFile(text.trim(), Bundle(), tempFile, utteranceId)
+                    if (result != TextToSpeech.SUCCESS && cont.isActive) {
+                        cont.resumeWithException(IllegalStateException("Impossible de générer le son sur le téléphone."))
+                    }
+                    cont.invokeOnCancellation { runCatching { engine.stop() } }
+                }
+            }
+            val bytes = withContext(Dispatchers.IO) { tempFile.readBytes() }
+            if (bytes.size <= 44) throw IllegalStateException("Le son fabriqué par le téléphone est vide.")
+            WavAudioUtils.normalizeToWav(bytes, "audio/wav")
+        } finally {
+            runCatching { if (tempFile.exists()) tempFile.delete() }
+        }
+    }
+
     private fun selectBestLocale(engine: TextToSpeech, preferArabic: Boolean): Locale? {
         val candidates = if (preferArabic) {
             listOf(

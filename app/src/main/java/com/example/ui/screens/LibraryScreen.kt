@@ -501,7 +501,7 @@ private fun LibraryClipCard(
                             shape = CircleShape,
                             color = when (sourceKind) {
                                 ClipSourceKind.MIC_RECORDING -> MaterialTheme.colorScheme.tertiaryContainer
-                                ClipSourceKind.LOCAL_TTS -> MaterialTheme.colorScheme.secondaryContainer
+                                ClipSourceKind.LOCAL_TTS, ClipSourceKind.PC_TTS -> MaterialTheme.colorScheme.secondaryContainer
                                 ClipSourceKind.AI_TTS -> MaterialTheme.colorScheme.primaryContainer
                             }
                         ) {
@@ -510,7 +510,7 @@ private fun LibraryClipCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = when (sourceKind) {
                                     ClipSourceKind.MIC_RECORDING -> MaterialTheme.colorScheme.onTertiaryContainer
-                                    ClipSourceKind.LOCAL_TTS -> MaterialTheme.colorScheme.onSecondaryContainer
+                                    ClipSourceKind.LOCAL_TTS, ClipSourceKind.PC_TTS -> MaterialTheme.colorScheme.onSecondaryContainer
                                     ClipSourceKind.AI_TTS -> MaterialTheme.colorScheme.onPrimaryContainer
                                 },
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
