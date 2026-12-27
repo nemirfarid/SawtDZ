@@ -83,6 +83,12 @@ jobs:
           pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
           pip install -q f5-tts==1.2.0 habibi-tts==0.1.4 gradio==6.34.0 kokoro-onnx==0.7.0 imageio-ffmpeg soundfile
 
+      - name: Essai du tri des voix algériennes (vrai corpus)
+        continue-on-error: true
+        run: |
+          pip install -q pyarrow librosa
+          python moteur-pc/tests/essai_voix_algeriennes.py
+
       - name: Essai réel des voix (darija, arabe d'école, enfant, français, anglais)
         env:
           VOIX_PAS_DE_NAVIGATEUR: '1'
@@ -93,5 +99,6 @@ jobs:
         if: always()
         with:
           name: essai-moteur-pc
-          path: essai-moteur-pc/
+          path: |
+            essai-moteur-pc/*.wav
           retention-days: 7

@@ -57,30 +57,63 @@ def _texte_ok(t):
     return len(re.findall(r"[\u0621-\u064A]", t)) >= 15
 
 
-def choisir_voix(table, log=print, nb=NB_VOIX, souple=False):
+def _decoder(octets, ffmpeg=None):
+    """Decode le son d'une ligne du corpus (WAV/FLAC directement, sinon via ffmpeg : MP3, OGG, OPUS...)."""
+    try:
+        return sf.read(io.BytesIO(octets), dtype="float32")
+    except Exception:
+        if not ffmpeg:
+            raise
+    import subprocess
+
+    r = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"],
+        input=octets, capture_output=True, check=True,
+    )
+    return np.frombuffer(r.stdout, dtype=np.float32).copy(), 16000
+
+
+def choisir_voix(table, log=print, nb=NB_VOIX, souple=False, ffmpeg=None):
     """table : liste de dicts (audio bytes, raw_text, speaker_id, segment_id, duree)."""
     import librosa
 
     candidats = []
     vus = set()
+    rejets = {"texte": 0, "son illisible": 0, "duree": 0, "voix d'homme ou trop aigue": 0}
+    erreur_exemple = None
+    dmin, dmax = (5.0, 14.0) if souple else (6.0, 12.5)
     for ligne in table:
-        duree = ligne.get("duree") or 0
-        dmin, dmax = (5.0, 14.0) if souple else (6.0, 12.5)
-        if not (dmin <= duree <= dmax) or not _texte_ok(ligne.get("raw_text", "")):
+        duree = ligne.get("duree")
+        if duree and not (dmin <= duree <= dmax):
+            rejets["duree"] += 1
+            continue
+        if not _texte_ok(ligne.get("raw_text", "")):
+            rejets["texte"] += 1
             continue
         try:
-            y, sr = sf.read(io.BytesIO(ligne["audio"]), dtype="float32")
-        except Exception:
+            y, sr = _decoder(ligne["audio"], ffmpeg)
+        except Exception as e:
+            rejets["son illisible"] += 1
+            erreur_exemple = erreur_exemple or f"{type(e).__name__}: {e}"[:200]
             continue
         if y.ndim > 1:
             y = y.mean(axis=1)
+        duree = len(y) / sr if sr else 0
+        ligne["duree"] = duree
+        if not (dmin <= duree <= dmax):
+            rejets["duree"] += 1
+            continue
         y16 = librosa.resample(y, orig_sr=sr, target_sr=16000) if sr != 16000 else y
         h = _hauteur_mediane(y16, 16000)
         if not ((160 if souple else 170) <= h <= 300):  # voix de femme adulte
+            rejets["voix d'homme ou trop aigue"] += 1
             continue
         p = _proprete(y16)
         candidats.append((p, h, ligne, y, sr))
-    log(f"  {len(candidats)} voix de femme trouvees, je garde les plus claires (une par personne).")
+    log(f"  {len(candidats)} voix de femme trouvees sur {len(table)} extraits, je garde les plus claires (une par personne).")
+    log("  Ecartes : " + ", ".join(f"{k} {v}" for k, v in rejets.items()))
+    if erreur_exemple:
+        log(f"  Exemple de son illisible : {erreur_exemple}")
     candidats.sort(key=lambda c: c[0], reverse=True)
     choisies = []
     for p, h, ligne, y, sr in candidats:
@@ -98,21 +131,25 @@ def lire_parquet(chemin):
 
     pf = pq.ParquetFile(str(chemin))
     noms = pf.schema_arrow.names
-    col_duree = "duration (s)" if "duration (s)" in noms else None
+    col_duree = next((c for c in ("duration (s)", "duration", "duration_s", "audio_duration") if c in noms), None)
+    col_texte = next((c for c in ("raw_text", "text", "transcription", "sentence") if c in noms), "raw_text")
+    col_loc = next((c for c in ("speaker_id", "speaker", "client_id") if c in noms), None)
+    col_seg = next((c for c in ("segment_id", "id", "utt_id") if c in noms), None)
     lignes = []
-    for lot in pf.iter_batches(batch_size=256, columns=[c for c in ["audio", "raw_text", "speaker_id", "segment_id", col_duree] if c]):
+    for lot in pf.iter_batches(batch_size=256, columns=[c for c in ["audio", col_texte, col_loc, col_seg, col_duree] if c]):
         d = lot.to_pydict()
-        for i in range(len(d["raw_text"])):
+        for i in range(len(d[col_texte])):
             a = d["audio"][i]
             octets = a.get("bytes") if isinstance(a, dict) else a
             if not octets:
                 continue
+            duree = d[col_duree][i] if col_duree else None
             lignes.append({
                 "audio": octets,
-                "raw_text": (d["raw_text"][i] or "").strip(),
-                "speaker_id": str(d["speaker_id"][i]),
-                "segment_id": str(d["segment_id"][i]),
-                "duree": float(d[col_duree][i]) if col_duree else None,
+                "raw_text": (d[col_texte][i] or "").strip(),
+                "speaker_id": str(d[col_loc][i]) if col_loc else f"x{len(lignes)}",
+                "segment_id": str(d[col_seg][i]) if col_seg else str(len(lignes)),
+                "duree": float(duree) if duree else None,
             })
     return lignes
 
@@ -142,9 +179,10 @@ def ajouter_voix_algeriennes(dossier_voix, dossier_modeles, ffmpeg, log=print, p
     parquet = parquet or telecharger_corpus(dossier_modeles, log)
     log("Je choisis des voix de femme claires dans le corpus (1 a 3 minutes)...")
     table = lire_parquet(parquet)
-    choisies = choisir_voix(table, log=log)
+    log(f"  Colonnes du corpus : {', '.join(__import__('pyarrow.parquet', fromlist=['x']).ParquetFile(str(parquet)).schema_arrow.names)}")
+    choisies = choisir_voix(table, log=log, ffmpeg=ffmpeg)
     if len(choisies) < 2:
-        choisies = choisir_voix(table, log=log, souple=True)
+        choisies = choisir_voix(table, log=log, souple=True, ffmpeg=ffmpeg)
     sources = [ATTRIBUTION]
     for n, (p, h, ligne, y, sr) in enumerate(choisies, start=1):
         nom = f"algerienne-{n}"

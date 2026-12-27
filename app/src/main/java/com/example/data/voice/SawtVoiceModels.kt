@@ -73,7 +73,8 @@ object SawtVoiceDefaults {
     const val PC_MAITRESSE = "nibras-maitresse.wav"
     const val PC_SALMA = "nibras-salma.wav"
     const val PC_AMINE = "nibras-amine.wav"
-    const val PC_DARIJA = "algerienne-1.wav"
+    /** Voix A (« BEAUTIZY Darija femme ») : présente dans SawtDZ PC ; les voix algerienne-N sont en option. */
+    const val PC_DARIJA = "nibras-maitresse.wav"
 
     fun forRole(language: LessonLanguage, role: VoiceRole): RoleVoiceConfig = when (language) {
         LessonLanguage.ARABIC -> when (role) {
