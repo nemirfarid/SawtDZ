@@ -130,7 +130,7 @@ class SawtVoixViewModel(application: Application) : AndroidViewModel(application
                 it.copy(
                     connection = result.fold(
                         onSuccess = { st -> PcConnection.Connected(st) },
-                        onFailure = { e -> PcConnection.Failed(e.localizedMessage ?: "Connexion impossible.") }
+                        onFailure = { e -> PcConnection.Failed(e.localizedMessage ?: "Connexion impossible (${e.javaClass.simpleName}).") }
                     )
                 )
             }
@@ -245,7 +245,7 @@ class SawtVoixViewModel(application: Application) : AndroidViewModel(application
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Essai de voix", e)
-                _state.update { it.copy(testingRole = null, errorMessage = e.localizedMessage ?: "Essai impossible.") }
+                _state.update { it.copy(testingRole = null, errorMessage = e.localizedMessage ?: "Essai impossible (${e.javaClass.simpleName}).") }
             }
         }
     }
@@ -308,7 +308,7 @@ class SawtVoixViewModel(application: Application) : AndroidViewModel(application
                 refreshScriptInfo()
             } catch (e: Exception) {
                 Log.e(TAG, "Lecture de la leçon", e)
-                _state.update { it.copy(isReading = false, errorMessage = e.localizedMessage ?: "La lecture a échoué.") }
+                _state.update { it.copy(isReading = false, errorMessage = e.localizedMessage ?: "La lecture a échoué (${e.javaClass.simpleName}).") }
                 refreshScriptInfo()
             }
         }

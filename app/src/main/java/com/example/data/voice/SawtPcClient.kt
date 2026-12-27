@@ -40,11 +40,9 @@ class SawtPcClient {
     suspend fun fetchState(address: String): PcEngineState {
         val base = normalizeAddress(address)
         val request = Request.Builder().url("$base/sawt/v1/etat").get().build()
-        val body = execute(quickClient, request, address, connecting = true).use { resp ->
-            if (!resp.isSuccessful) throw IOException(httpError(resp))
-            resp.body?.string().orEmpty()
-        }
-        return withContext(Dispatchers.Default) { parseState(body) }
+        val result = execute(quickClient, request, address, connecting = true)
+        if (result.code !in 200..299) throw IOException(httpError(result))
+        return withContext(Dispatchers.Default) { parseState(String(result.body, Charsets.UTF_8)) }
     }
 
     /** Fabrique une phrase sur le PC et renvoie le WAV. */
@@ -67,15 +65,19 @@ class SawtPcClient {
             .url("$base/sawt/v1/parler")
             .post(json.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
-        return execute(slowClient, request, address).use { resp ->
-            if (!resp.isSuccessful) throw IOException(httpError(resp))
-            val bytes = resp.body?.bytes() ?: ByteArray(0)
-            if (bytes.size <= 44) throw IOException("Le PC a renvoyé un son vide.")
-            bytes
-        }
+        val result = execute(slowClient, request, address)
+        if (result.code !in 200..299) throw IOException(httpError(result))
+        if (result.body.size <= 44) throw IOException("Le PC a renvoyé un son vide.")
+        return result.body
     }
 
-    private suspend fun execute(client: OkHttpClient, request: Request, address: String, connecting: Boolean = false): Response =
+    private class HttpResult(val code: Int, val body: ByteArray)
+
+    /**
+     * Envoie la demande et lit toute la réponse sur le fil d'OkHttp : jamais de lecture réseau
+     * sur le fil de l'écran (Android l'interdit, NetworkOnMainThreadException).
+     */
+    private suspend fun execute(client: OkHttpClient, request: Request, address: String, connecting: Boolean = false): HttpResult =
         suspendCancellableCoroutine { cont ->
             val call = client.newCall(request)
             cont.invokeOnCancellation { call.cancel() }
@@ -85,14 +87,20 @@ class SawtPcClient {
                 }
 
                 override fun onResponse(call: Call, response: Response) {
-                    if (cont.isActive) cont.resume(response) else response.close()
+                    val result = try {
+                        response.use { HttpResult(it.code, it.body?.bytes() ?: ByteArray(0)) }
+                    } catch (e: IOException) {
+                        if (cont.isActive) cont.resumeWithException(IOException(friendlyNetworkError(e, address, connecting = false), e))
+                        return
+                    }
+                    if (cont.isActive) cont.resume(result)
                 }
             })
         }
 
-    private fun httpError(resp: Response): String {
+    private fun httpError(resp: HttpResult): String {
         val detail = runCatching {
-            JSONObject(resp.body?.string().orEmpty()).optString("detail")
+            JSONObject(String(resp.body, Charsets.UTF_8)).optString("detail")
         }.getOrNull().orEmpty()
         return when {
             detail.isNotBlank() -> "SawtDZ PC : $detail"
