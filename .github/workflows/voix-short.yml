@@ -1,0 +1,70 @@
+name: Voix darija d'un short
+
+# Fabrique la voix darija d'un texte du dossier moteur-pc/textes-shorts avec les modèles
+# algériens libres, et range les MP3 sur la branche voix-shorts (à écouter ou télécharger).
+
+on:
+  push:
+    branches: [voix-darija-plus]
+    paths:
+      - 'moteur-pc/textes-shorts/**'
+      - '.github/workflows/voix-short.yml'
+  workflow_dispatch:
+    inputs:
+      texte:
+        description: 'Nom du fichier texte (sans .txt)'
+        default: 'lina-mariage'
+
+jobs:
+  voix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        modele: [kasbah, habibi-alg, el-harrachi]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Installer
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng > /dev/null
+          python -m pip install -q --upgrade pip
+          pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q f5-tts==1.2.0 habibi-tts==0.1.4 gradio==6.34.0 kokoro-onnx==0.7.0 imageio-ffmpeg soundfile pyarrow librosa
+      - name: Fabriquer la voix
+        env:
+          VOIX_PAS_DE_NAVIGATEUR: '1'
+        run: |
+          T="${{ github.event.inputs.texte || 'lina-mariage' }}"
+          python moteur-pc/tests/voix_short.py ${{ matrix.modele }} "moteur-pc/textes-shorts/$T.txt" "$T"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voix-${{ matrix.modele }}
+          path: voix-short/*.mp3
+          retention-days: 14
+
+  publier:
+    needs: voix
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: voix-*
+          path: voix
+          merge-multiple: true
+      - name: Ranger les MP3 sur la branche voix-shorts
+        run: |
+          git clone -q --depth 1 -b voix-shorts "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" depot 2>/dev/null || (mkdir depot && cd depot && git init -q -b voix-shorts)
+          cp voix/*.mp3 depot/
+          cd depot
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -qm "Voix darija (run ${{ github.run_id }})" || exit 0
+          git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" voix-shorts
