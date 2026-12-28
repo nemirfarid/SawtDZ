@@ -7,6 +7,7 @@ logger = logging.getLogger("kokoro_dz")
 from transformers import AlbertConfig
 from typing import Dict, Optional, Union
 import json
+import re
 import torch
 
 def normaliser_cles(state_dict):
@@ -79,7 +80,14 @@ class KModel(torch.nn.Module):
             # et avec la nouvelle ecriture de weight_norm (parametrizations.weight.original0/1).
             # On remet les noms attendus et on charge en mode strict, pour ne jamais garder
             # des poids au hasard sans le dire.
-            getattr(self, key).load_state_dict(normaliser_cles(state_dict), strict=True)
+            r = getattr(self, key).load_state_dict(normaliser_cles(state_dict), strict=False)
+            # Les InstanceNorm sans parametres (StyleTTS2 d'origine) n'ont pas de poids enregistres :
+            # leurs valeurs par defaut (1 et 0) donnent exactement le meme calcul.
+            manquants = [k for k in r.missing_keys if not re.search(r'(^|\.)norm\.(weight|bias)$', k)]
+            if manquants or r.unexpected_keys:
+                raise RuntimeError(
+                    f"kokoro_dz : poids incompatibles dans {key} : manquants {manquants[:5]}, en trop {r.unexpected_keys[:5]}"
+                )
 
     @property
     def device(self):
