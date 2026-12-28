@@ -1,0 +1,46 @@
+name: Comparatif voix darija
+
+on:
+  push:
+    branches: [voix-darija-plus]
+    paths:
+      - 'moteur-pc/**'
+      - '.github/workflows/comparatif-darija.yml'
+  workflow_dispatch:
+
+jobs:
+  comparer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        famille: [lite, el-harrachi, kasbah, habibi-alg]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Installer le moteur (version processeur)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng > /dev/null
+          python -m pip install -q --upgrade pip
+          pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q f5-tts==1.2.0 habibi-tts==0.1.4 gradio==6.34.0 kokoro-onnx==0.7.0 imageio-ffmpeg soundfile pyarrow librosa
+
+      - name: Comparer (${{ matrix.famille }})
+        env:
+          VOIX_PAS_DE_NAVIGATEUR: '1'
+        run: python moteur-pc/tests/comparer_voix_darija.py ${{ matrix.famille }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: comparatif-${{ matrix.famille }}
+          path: |
+            comparatif-darija/**/*.mp3
+            comparatif-darija/**/*.json
+            comparatif-darija/**/*.txt
+          retention-days: 14
