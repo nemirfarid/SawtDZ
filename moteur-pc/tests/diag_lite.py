@@ -51,6 +51,22 @@ try:
 except Exception as e:  # noqa: BLE001
     print("comparaison impossible :", e)
 
+# Controle du code : Kokoro d'origine (anglais) avec le meme chargeur
+try:
+    cfg_o = hf_hub_download("hexgrad/Kokoro-82M", "config.json")
+    mo = KModel(repo_id="x", config=cfg_o, model=hf_hub_download("hexgrad/Kokoro-82M", "kokoro-v1_0.pth")).eval()
+    vo = torch.load(hf_hub_download("hexgrad/Kokoro-82M", "voices/af_heart.pt"), map_location="cpu", weights_only=True)
+    HYBRIDES = {"origine": mo}
+    # hybrides : un module d'EL-HARRACHI-Lite a la fois dans Kokoro d'origine
+    from kokoro_dz.model import normaliser_cles
+    for key in ("decoder", "predictor", "text_encoder", "bert"):
+        mh = KModel(repo_id="x", config=cfg_o, model=hf_hub_download("hexgrad/Kokoro-82M", "kokoro-v1_0.pth")).eval()
+        getattr(mh, key).load_state_dict(normaliser_cles(ck[key]), strict=False)
+        HYBRIDES["lite-" + key] = mh
+except Exception as e:  # noqa: BLE001
+    print("controle impossible :", e)
+    HYBRIDES, vo = {}, None
+
 voix = {n: torch.load(str(d / f), map_location="cpu", weights_only=True) for n, (f, _, _) in dp.VOIX_LITE.items()}
 for n, v in voix.items():
     print("VOIX", n, tuple(v.shape), float(v.float().std()))
@@ -88,3 +104,13 @@ for nom_v, v in voix.items():
         y16 = np.interp(np.linspace(0, len(a), int(len(a) * 16000 / 24000), endpoint=False), np.arange(len(a)), a).astype(np.float32)
         txt = asr({"raw": y16, "sampling_rate": 16000}, generate_kwargs={"language": "english" if lang == "en" else "arabic", "task": "transcribe"})["text"]
         print(f"ESSAI {nom_v}/{nom_e}: sons={ps[:80]} | {len(a)/24000:.1f}s {stats(a)} | duree par son={out.pred_dur.float().mean():.1f} | entendu: {txt}")
+
+ps_en = essais["anglais"][0]
+n = len([c for c in ps_en if c in m.vocab])
+for nom_h, mh in HYBRIDES.items():
+    for nom_v, vv in (("af_heart", vo), ("loubna", voix["loubna"])):
+        out = mh(ps_en, vv[n - 1], 1.0, return_output=True)
+        a = out.audio.numpy()
+        y16 = np.interp(np.linspace(0, len(a), int(len(a) * 16000 / 24000), endpoint=False), np.arange(len(a)), a).astype(np.float32)
+        txt = asr({"raw": y16, "sampling_rate": 16000}, generate_kwargs={"language": "english", "task": "transcribe"})["text"]
+        print(f"CONTROLE {nom_h}/{nom_v}: {len(a)/24000:.1f}s {stats(a)} | entendu: {txt[:120]}")

@@ -2,6 +2,10 @@ name: Comparatif voix darija
 
 on:
   workflow_dispatch:
+    inputs:
+      familles:
+        description: 'Modèles à comparer (JSON)'
+        default: '["lite", "el-harrachi", "kasbah", "habibi-alg"]'
 
 jobs:
   comparer:
@@ -10,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        famille: [lite, el-harrachi, kasbah, habibi-alg]
+        famille: ${{ fromJSON(github.event.inputs.familles || '["lite", "el-harrachi", "kasbah", "habibi-alg"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -39,3 +43,26 @@ jobs:
             comparatif-darija/**/*.json
             comparatif-darija/**/*.txt
           retention-days: 14
+
+  publier:
+    # Range les extraits MP3 et les mesures sur une branche à part, pour les écouter facilement.
+    needs: comparer
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: comparatif-*
+          path: extraits
+      - name: Pousser sur la branche extraits-voix-darija
+        run: |
+          cd extraits
+          git init -q -b extraits-voix-darija
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          find . -name "reference-*" -delete
+          git add -A
+          git commit -qm "Extraits du comparatif des voix darija (run ${{ github.run_id }})"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" extraits-voix-darija
