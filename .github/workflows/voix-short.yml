@@ -14,6 +14,18 @@ on:
       texte:
         description: 'Nom du fichier texte (sans .txt)'
         default: 'lina-mariage'
+      modeles:
+        description: 'Modèles (JSON)'
+        default: '["kasbah", "habibi-alg", "el-harrachi"]'
+      parties:
+        description: 'Parties (JSON) : a/b ou numéros de ligne'
+        default: '["a", "b"]'
+      vitesse:
+        description: 'Vitesse (1.0 normale, 0.85 plus posée)'
+        default: '1.0'
+      prises:
+        description: 'Prises par phrase (on garde la mieux comprise)'
+        default: '1'
 
 jobs:
   voix:
@@ -22,8 +34,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        modele: [kasbah, habibi-alg, el-harrachi]
-        partie: [a, b]
+        modele: ${{ fromJSON(github.event.inputs.modeles || '["kasbah", "habibi-alg", "el-harrachi"]') }}
+        partie: ${{ fromJSON(github.event.inputs.parties || '["a", "b"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,6 +50,8 @@ jobs:
       - name: Fabriquer la voix
         env:
           VOIX_PAS_DE_NAVIGATEUR: '1'
+          VOIX_VITESSE: ${{ github.event.inputs.vitesse || '1.0' }}
+          VOIX_PRISES: ${{ github.event.inputs.prises || '1' }}
         run: |
           T="${{ github.event.inputs.texte || 'lina-mariage' }}"
           python moteur-pc/tests/voix_short.py ${{ matrix.modele }} "moteur-pc/textes-shorts/$T.txt" "$T" ${{ matrix.partie }}

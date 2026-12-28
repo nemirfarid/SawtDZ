@@ -44,6 +44,25 @@ ref_txt = exact.read_text(encoding="utf-8").strip() if exact.exists() else (vd.l
 print("voix de reference :", ref.name, "::", ref_txt, flush=True)
 ref_audio, ref_txt = preprocess_ref_audio_text(str(ref24), ref_txt)
 
+def _norm(t):
+    t = TACHKIL.sub("", t)
+    for x, y in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه")):
+        t = t.replace(x, y)
+    return re.sub(r"[^\u0621-\u064A]", "", t)
+
+
+def cer(ref, hyp):
+    r, h = _norm(ref), _norm(hyp)
+    d = list(range(len(h) + 1))
+    for a in range(1, len(r) + 1):
+        prev, d[0] = d[0], a
+        for b in range(1, len(h) + 1):
+            cur = d[b]
+            d[b] = min(d[b] + 1, d[b - 1] + 1, prev + (r[a - 1] != h[b - 1]))
+            prev = cur
+    return min(1.0, d[len(h)] / max(len(r), 1))
+
+
 lignes = [ln.strip() for ln in fichier.read_text(encoding="utf-8").splitlines() if ln.strip()]
 moitie = (len(lignes) + 1) // 2
 numeros = list(range(len(lignes)))
@@ -51,6 +70,10 @@ if partie == "a":
     numeros = numeros[:moitie]
 elif partie == "b":
     numeros = numeros[moitie:]
+elif partie.isdigit():
+    numeros = [int(partie) - 1]
+VITESSE = float(__import__("os").environ.get("VOIX_VITESSE", "1.0"))
+PRISES = int(__import__("os").environ.get("VOIX_PRISES", "1"))
 pause = np.zeros(int(0.35 * 24000), dtype=np.float32)
 morceaux = []
 for i in numeros:
@@ -58,16 +81,26 @@ for i in numeros:
     texte = TACHKIL.sub("", ln).replace("...", "،").replace("…", "،")
     if nom_modele == "el-harrachi":
         texte = dp.normaliser_darija(texte)
-    torch.manual_seed(11)
-    t = time.time()
-    wave, sr, _ = infer_process(ref_audio, ref_txt, texte, mdl, voc, nfe_step=32, speed=1.0)
-    wave = np.asarray(wave, dtype=np.float32)
     f = S / f"{sortie_nom}-{nom_modele}-ligne{i + 1:02d}.wav"
-    sf.write(str(f), wave, sr)
+    meilleure = None
+    for prise, graine in enumerate([11, 23, 37, 59][:PRISES]):
+        torch.manual_seed(graine)
+        t = time.time()
+        wave, sr, _ = infer_process(ref_audio, ref_txt, texte, mdl, voc, nfe_step=32, speed=VITESSE)
+        wave = np.asarray(wave, dtype=np.float32)
+        sf.write(str(f), wave, sr)
+        entendu = vd.transcrire(str(f))
+        ecart = cer(texte, entendu)
+        print(f"ligne {i + 1} prise {prise + 1} : {len(wave) / sr:.1f} s en {time.time() - t:.0f} s, ecart {ecart:.2f} :: {texte} => {entendu}", flush=True)
+        if meilleure is None or ecart < meilleure[0]:
+            meilleure = (ecart, wave)
+        if ecart == 0:
+            break
+    wave = meilleure[1]
+    sf.write(str(f), wave, 24000)
     vd.vers_mp3(f, f.with_suffix(".mp3"))
     f.unlink()
-    entendu = vd.transcrire(str(f.with_suffix(".mp3")))
-    print(f"ligne {i + 1} : {len(wave) / sr:.1f} s en {time.time() - t:.0f} s :: {texte} => {entendu}", flush=True)
+    print(f"ligne {i + 1} gardee : ecart {meilleure[0]:.2f}", flush=True)
     morceaux += [wave, pause]
 if partie != "tout":
     ref24.unlink()
