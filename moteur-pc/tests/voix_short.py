@@ -21,6 +21,7 @@ from f5_tts.infer.utils_infer import preprocess_ref_audio_text  # noqa: E402
 from habibi_tts.infer.utils_infer import infer_process  # noqa: E402
 
 nom_modele, fichier, sortie_nom = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+partie = sys.argv[4] if len(sys.argv) > 4 else "tout"  # a = 1re moitie des lignes, b = 2e moitie
 S = Path("voix-short")
 S.mkdir(exist_ok=True)
 TACHKIL = re.compile(r"[\u064B-\u0652\u0670]")
@@ -36,14 +37,24 @@ voc = vd.vocoder()
 ve.ajouter_voix_algeriennes(vd.VOIX, vd.MODELES, vd.FFMPEG, log=print)
 ref = sorted(vd.VOIX.glob("algerienne-*.wav"))[0]
 ref24 = S / "ref.wav"
-vd.vers_wav(ref, ref24, max_s=10)
-ref_txt = vd.transcrire(str(ref24))
+vd.vers_wav(ref, ref24, max_s=15)
+# Texte exact de la voix (fourni par le corpus) : bien plus sur que la transcription automatique.
+exact = vd.VOIX / f"{ref.stem}.txt"
+ref_txt = exact.read_text(encoding="utf-8").strip() if exact.exists() else (vd.lire_texte_ref(ref.name) or vd.transcrire(str(ref24)))
+print("voix de reference :", ref.name, "::", ref_txt, flush=True)
 ref_audio, ref_txt = preprocess_ref_audio_text(str(ref24), ref_txt)
 
 lignes = [ln.strip() for ln in fichier.read_text(encoding="utf-8").splitlines() if ln.strip()]
+moitie = (len(lignes) + 1) // 2
+numeros = list(range(len(lignes)))
+if partie == "a":
+    numeros = numeros[:moitie]
+elif partie == "b":
+    numeros = numeros[moitie:]
 pause = np.zeros(int(0.35 * 24000), dtype=np.float32)
 morceaux = []
-for i, ln in enumerate(lignes):
+for i in numeros:
+    ln = lignes[i]
     texte = TACHKIL.sub("", ln).replace("...", "،").replace("…", "،")
     if nom_modele == "el-harrachi":
         texte = dp.normaliser_darija(texte)
@@ -51,13 +62,16 @@ for i, ln in enumerate(lignes):
     t = time.time()
     wave, sr, _ = infer_process(ref_audio, ref_txt, texte, mdl, voc, nfe_step=32, speed=1.0)
     wave = np.asarray(wave, dtype=np.float32)
-    f = S / f"{sortie_nom}-{nom_modele}-ligne{i + 1}.wav"
+    f = S / f"{sortie_nom}-{nom_modele}-ligne{i + 1:02d}.wav"
     sf.write(str(f), wave, sr)
     vd.vers_mp3(f, f.with_suffix(".mp3"))
     f.unlink()
     entendu = vd.transcrire(str(f.with_suffix(".mp3")))
     print(f"ligne {i + 1} : {len(wave) / sr:.1f} s en {time.time() - t:.0f} s :: {texte} => {entendu}", flush=True)
     morceaux += [wave, pause]
+if partie != "tout":
+    ref24.unlink()
+    sys.exit(0)
 tout = S / f"{sortie_nom}-{nom_modele}.wav"
 sf.write(str(tout), np.concatenate(morceaux[:-1]), 24000)
 vd.vers_mp3(tout, tout.with_suffix(".mp3"))

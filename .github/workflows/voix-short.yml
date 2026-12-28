@@ -23,6 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         modele: [kasbah, habibi-alg, el-harrachi]
+        partie: [a, b]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,10 +40,10 @@ jobs:
           VOIX_PAS_DE_NAVIGATEUR: '1'
         run: |
           T="${{ github.event.inputs.texte || 'lina-mariage' }}"
-          python moteur-pc/tests/voix_short.py ${{ matrix.modele }} "moteur-pc/textes-shorts/$T.txt" "$T"
+          python moteur-pc/tests/voix_short.py ${{ matrix.modele }} "moteur-pc/textes-shorts/$T.txt" "$T" ${{ matrix.partie }}
       - uses: actions/upload-artifact@v4
         with:
-          name: voix-${{ matrix.modele }}
+          name: voix-${{ matrix.modele }}-${{ matrix.partie }}
           path: voix-short/*.mp3
           retention-days: 14
 
@@ -58,6 +59,20 @@ jobs:
           pattern: voix-*
           path: voix
           merge-multiple: true
+      - name: Assembler chaque voix (phrases dans l'ordre, petite pause entre elles)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          T="${{ github.event.inputs.texte || 'lina-mariage' }}"
+          cd voix
+          ffmpeg -hide_banner -loglevel error -f lavfi -i anullsrc=r=24000:cl=mono -t 0.35 -c:a libmp3lame -b:a 192k pause.mp3
+          for m in kasbah habibi-alg el-harrachi; do
+            ls "$T-$m-ligne"*.mp3 >/dev/null 2>&1 || continue
+            : > liste.txt
+            for f in $(ls "$T-$m-ligne"*.mp3 | sort); do echo "file '$f'" >> liste.txt; echo "file 'pause.mp3'" >> liste.txt; done
+            ffmpeg -hide_banner -loglevel error -f concat -safe 0 -i liste.txt -ar 24000 -ac 1 -c:a libmp3lame -b:a 192k "$T-$m.mp3"
+          done
+          rm -f pause.mp3 liste.txt
+          ls -la
       - name: Ranger les MP3 sur la branche voix-shorts
         run: |
           git clone -q --depth 1 -b voix-shorts "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" depot 2>/dev/null || (mkdir depot && cd depot && git init -q -b voix-shorts)
