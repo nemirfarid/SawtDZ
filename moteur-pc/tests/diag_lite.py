@@ -24,7 +24,9 @@ print("VOCAB :", json.dumps(cfg["vocab"], ensure_ascii=False))
 ck = torch.load(str(d / "kokoro_arabic.pth"), map_location="cpu", weights_only=True)
 print("CLES haut :", list(ck.keys()) if isinstance(ck, dict) else type(ck))
 m = KModel(repo_id="x", config=str(d / "config.json"), model=str(d / "kokoro_arabic.pth")).eval()
+print("KModel charge en mode strict : OK")
 for key, sd in ck.items():
+    break
     mod = getattr(m, key)
     r = mod.load_state_dict(sd, strict=False)
     if r.missing_keys or r.unexpected_keys:

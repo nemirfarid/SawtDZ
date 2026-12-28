@@ -9,6 +9,17 @@ from typing import Dict, Optional, Union
 import json
 import torch
 
+def normaliser_cles(state_dict):
+    propres = {}
+    for k, v in state_dict.items():
+        if k.startswith('module.'):
+            k = k[7:]
+        k = k.replace('.parametrizations.weight.original0', '.weight_g')
+        k = k.replace('.parametrizations.weight.original1', '.weight_v')
+        propres[k] = v
+    return propres
+
+
 class KModel(torch.nn.Module):
     '''
     KModel is a torch.nn.Module with 2 main responsibilities:
@@ -64,12 +75,11 @@ class KModel(torch.nn.Module):
             raise ValueError("kokoro_dz : donne le chemin du fichier .pth")
         for key, state_dict in torch.load(model, map_location='cpu', weights_only=True).items():
             assert hasattr(self, key), key
-            try:
-                getattr(self, key).load_state_dict(state_dict)
-            except:
-                logger.debug(f"Did not load {key} from state_dict")
-                state_dict = {k[7:]: v for k, v in state_dict.items()}
-                getattr(self, key).load_state_dict(state_dict, strict=False)
+            # SawtDZ : les modeles affines recents sont enregistres avec "module." devant chaque nom
+            # et avec la nouvelle ecriture de weight_norm (parametrizations.weight.original0/1).
+            # On remet les noms attendus et on charge en mode strict, pour ne jamais garder
+            # des poids au hasard sans le dire.
+            getattr(self, key).load_state_dict(normaliser_cles(state_dict), strict=True)
 
     @property
     def device(self):
