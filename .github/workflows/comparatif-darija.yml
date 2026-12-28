@@ -1,11 +1,6 @@
 name: Comparatif voix darija
 
 on:
-  push:
-    branches: [voix-darija-plus]
-    paths:
-      - 'moteur-pc/**'
-      - '.github/workflows/comparatif-darija.yml'
   workflow_dispatch:
 
 jobs:
