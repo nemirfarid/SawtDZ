@@ -114,3 +114,19 @@ for nom_h, mh in HYBRIDES.items():
         y16 = np.interp(np.linspace(0, len(a), int(len(a) * 16000 / 24000), endpoint=False), np.arange(len(a)), a).astype(np.float32)
         txt = asr({"raw": y16, "sampling_rate": 16000}, generate_kwargs={"language": "english", "task": "transcribe"})["text"]
         print(f"CONTROLE {nom_h}/{nom_v}: {len(a)/24000:.1f}s {stats(a)} | entendu: {txt[:120]}")
+
+# Le modele Lite avec des voix Kokoro d'origine (les voix publiees du Lite semblent abimees)
+for vn in ("af_heart", "ff_siwis", "am_adam", "af_bella", "bf_emma", "am_michael"):
+    try:
+        vv = torch.load(hf_hub_download("hexgrad/Kokoro-82M", f"voices/{vn}.pt"), map_location="cpu", weights_only=True)
+    except Exception as e:  # noqa: BLE001
+        print("voix", vn, e)
+        continue
+    for nom_e in ("arabe", "arabe-sans-accents"):
+        ps = essais[nom_e][0]
+        n = len([c for c in ps if c in m.vocab])
+        a = m(ps, vv[n - 1], 1.0).numpy()
+        sf.write(str(S / f"lite-{vn}-{nom_e}.wav"), a, 24000)
+        y16 = np.interp(np.linspace(0, len(a), int(len(a) * 16000 / 24000), endpoint=False), np.arange(len(a)), a).astype(np.float32)
+        txt = asr({"raw": y16, "sampling_rate": 16000}, generate_kwargs={"language": "arabic", "task": "transcribe"})["text"]
+        print(f"LITE+{vn}/{nom_e}: {len(a)/24000:.1f}s {stats(a)} | entendu: {txt[:150]}")
