@@ -6,7 +6,7 @@ name: SawtDZ voix (APK de test + moteur PC)
 
 on:
   push:
-    branches: [voix-sawtdz]
+    branches: [voix-sawtdz, voix-darija-plus]
   workflow_dispatch:
 
 permissions:

@@ -3,7 +3,8 @@
 SawtDZ PC : le moteur de voix de SawtDZ, sur ce PC.
 
 L'appli SawtDZ du telephone envoie le texte ici par le Wi-Fi de la maison, ce PC
-fabrique la voix avec des modeles libres (KasbahTTS darija, Habibi ALG, Habibi MSA)
+fabrique la voix avec des modeles libres (darija : KasbahTTS, EL-HARRACHI,
+Habibi ALG ; arabe d'ecole : Habibi MSA ; francais/anglais : Kokoro)
 et renvoie le son. Rien ne passe par Internet une fois les modeles telecharges.
 
 Adresses :
@@ -34,11 +35,14 @@ PORT = int(os.environ.get("VOIX_PORT", "7860"))
 MODELES_API = {
     "darija": vd.MODELE_DEFAUT,
     "alg": "Habibi ALG (algérien, 2e modèle)",
+    "harrachi": "EL-HARRACHI (darija algérienne, 399 h)",
     "msa": vd.MODELE_NIBRAS,
 }
+
 LIBELLES_MODELES = {
     "darija": "Darija algérienne (KasbahTTS)",
     "alg": "Algérien, 2e modèle (Habibi ALG)",
+    "harrachi": "Darija algérienne HD (EL-HARRACHI)",
     "msa": "Arabe standard d'école (Habibi MSA)",
     "fr": "Français (Kokoro)",
     "en": "Anglais (Kokoro)",
@@ -198,7 +202,7 @@ def parler(texte, voix, modele="darija", vitesse=1.0, qualite="normale", graine=
     if len(texte) > 600:
         raise ValueError("Phrase trop longue (600 caractères au plus). Coupe-la en plusieurs lignes.")
     if modele not in MODELES_API and modele not in ("fr", "en"):
-        raise ValueError(f"Modèle inconnu : {modele} (darija, alg, msa, fr ou en).")
+        raise ValueError(f"Modèle inconnu : {modele} (darija, harrachi, alg, msa, fr ou en).")
     if sans_voyelles:
         texte = TACHKIL.sub("", texte)
     vitesse = min(1.5, max(0.6, float(vitesse)))
@@ -219,7 +223,7 @@ def parler(texte, voix, modele="darija", vitesse=1.0, qualite="normale", graine=
             nfe = 16 if str(qualite).startswith("rapide") else 32
             debut = time.time()
             wave, sr, _ = infer_process(
-                ref_audio, ref_texte, texte, mdl, voc,
+                ref_audio, ref_texte, vd.preparer_texte(MODELES_API[modele], texte), mdl, voc,
                 nfe_step=nfe, speed=vitesse, show_info=lambda *a, **k: None,
             )
             wave = np.asarray(wave, dtype=np.float32)

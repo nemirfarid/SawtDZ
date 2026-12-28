@@ -67,6 +67,7 @@ import com.example.data.voice.LessonLanguage
 import com.example.data.voice.PcConnection
 import com.example.data.voice.PcEngineState
 import com.example.data.voice.RoleVoiceConfig
+import com.example.data.voice.SawtVoiceDefaults
 import com.example.data.voice.VoiceBackend
 import com.example.data.voice.VoiceRole
 import com.example.ui.viewmodel.SawtVoixUiState
@@ -253,7 +254,7 @@ private fun LanguageAndEngineSection(state: SawtVoixUiState, vm: SawtVoixViewMod
         }
         Text(
             if (state.backend == VoiceBackend.PC) {
-                "PC : voix réalistes (darija KasbahTTS, arabe standard avec accent algérien, français et anglais Kokoro). Sans carte graphique, compte 1 à 3 minutes par phrase en arabe, quelques secondes en français et en anglais."
+                "PC : voix réalistes (darija KasbahTTS et EL-HARRACHI, arabe standard avec accent algérien, français et anglais Kokoro). Sans carte graphique, compte 1 à 3 minutes par phrase en arabe. Le français et l'anglais prennent quelques secondes."
             } else {
                 "Téléphone : voix du téléphone, immédiate et hors ligne, moins naturelle. Les enfants ont une voix plus aiguë. Installe les voix arabe, français et anglais dans Paramètres > Synthèse vocale."
             },
@@ -264,8 +265,13 @@ private fun LanguageAndEngineSection(state: SawtVoixUiState, vm: SawtVoixViewMod
 }
 
 private fun modelsFor(language: LessonLanguage): List<Pair<String, String>> = when (language) {
-    LessonLanguage.ARABIC -> listOf("msa" to "Arabe d'école", "darija" to "Darija", "alg" to "Algérien 2")
-    LessonLanguage.DARIJA -> listOf("darija" to "Darija KasbahTTS", "alg" to "Algérien 2", "msa" to "Arabe d'école")
+    LessonLanguage.ARABIC -> listOf("msa" to "Arabe d'école", "darija" to "Darija", "harrachi" to "Darija HD", "alg" to "Algérien 2")
+    LessonLanguage.DARIJA -> listOf(
+        "darija" to "Darija KasbahTTS",
+        "harrachi" to "Darija HD EL-HARRACHI",
+        "alg" to "Algérien 2",
+        "msa" to "Arabe d'école"
+    )
     LessonLanguage.FRENCH -> listOf("fr" to "Français")
     LessonLanguage.ENGLISH -> listOf("en" to "Anglais")
 }
@@ -277,7 +283,7 @@ private fun roleLabel(language: LessonLanguage, role: VoiceRole): String =
     if (language == LessonLanguage.DARIJA && role == VoiceRole.MAITRESSE) "Voix darija du Studio (Reels)" else role.labelFr
 
 private fun voiceLabel(id: String, pc: PcEngineState?): String =
-    pc?.voices?.firstOrNull { it.id == id }?.name ?: id.removePrefix("kokoro:").substringBeforeLast('.')
+    pc?.voices?.firstOrNull { it.id == id }?.name ?: id.removePrefix("kokoro:").removePrefix("dz:").substringBeforeLast('.')
 
 private fun fmt(value: Float) = String.format(Locale.FRANCE, "%.2f", value)
 
@@ -352,7 +358,7 @@ private fun RoleCard(
                     modelsFor(language).forEach { (id, label) ->
                         FilterChip(
                             selected = config.pcModel == id,
-                            onClick = { onChange(config.copy(pcModel = id)) },
+                            onClick = { onChange(SawtVoiceDefaults.withModel(config, id, language, role)) },
                             label = { Text(label) },
                             enabled = enabled
                         )

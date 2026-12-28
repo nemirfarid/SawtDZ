@@ -99,6 +99,21 @@ object SawtVoiceDefaults {
         }
     }
 
+    /** Voix rapides du PC (EL-HARRACHI-Lite) : pas de voix de référence, 3 voix fixes. */
+    const val PC_RAPIDE_FEMME = "dz:loubna"
+
+    /** Change de modèle en gardant une voix qui va avec (voix fixe pour « rapide », voix de référence sinon). */
+    fun withModel(config: RoleVoiceConfig, model: String, language: LessonLanguage, role: VoiceRole): RoleVoiceConfig {
+        val rapideVoice = config.pcVoiceId.startsWith("dz:")
+        val voice = when {
+            model == "rapide" && !rapideVoice -> PC_RAPIDE_FEMME
+            model != "rapide" && rapideVoice -> forRole(language, role).pcVoiceId.takeUnless { it.startsWith("dz:") }
+                ?: PC_DARIJA
+            else -> config.pcVoiceId
+        }
+        return config.copy(pcModel = model, pcVoiceId = voice)
+    }
+
     /** Hauteur et vitesse du moteur du téléphone pour chaque rôle (voix d'enfant = plus aiguë). */
     fun phonePitch(role: VoiceRole, config: RoleVoiceConfig): Float = when (role) {
         VoiceRole.AMINE -> maxOf(config.pitch, 1.45f)
@@ -128,7 +143,8 @@ data class PcEngineState(
 ) {
     fun voicesFor(model: String): List<PcVoiceInfo> = when (model) {
         "fr", "en" -> voices.filter { it.type == "kokoro" }
-        else -> voices.filter { it.type != "kokoro" }
+        "rapide" -> voices.filter { it.type == "darija-rapide" }
+        else -> voices.filter { it.type != "kokoro" && it.type != "darija-rapide" }
     }
 }
 

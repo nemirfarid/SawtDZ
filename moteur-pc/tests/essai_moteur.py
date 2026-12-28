@@ -42,6 +42,7 @@ print("etat :", json.dumps(etat, ensure_ascii=False)[:600])
 
 essais = [
     ("darija", dict(texte="صحيت بزاف، جربو بيوتيزي", voix=ref.name, modele="darija")),
+    ("harrachi", dict(texte="صحيت بزاف، جربو بيوتيزي", voix=ref.name, modele="harrachi")),
     ("msa", dict(texte="وَهذا هُوَ العَلَمُ الوَطَنِيّ. قُلْ مَعي: العَلَم.", voix=ref.name, modele="msa", vitesse=0.9)),
     ("enfant", dict(texte="أَنا سَلْمى، هَيّا نَلْعَب!", voix=ref.name, modele="msa", hauteur=1.45)),
     ("fr", dict(texte="Bonjour les enfants ! Répète avec moi : le drapeau.", voix="kokoro:ff_siwis", modele="fr")),

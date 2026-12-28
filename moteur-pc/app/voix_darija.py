@@ -72,6 +72,12 @@ MODELES_VOIX = {
             "vocab": "Specialized/ALG/vocab.txt",
         },
     },
+    "EL-HARRACHI (darija algérienne, 399 h)": {
+        "dossier": MODELES / "el-harrachi",
+        "depots": ["algerian-nlp/EL-HARRACHI"],
+        "fichiers": {"ckpt": "el_harrachi_ema_fp16.safetensors", "vocab": "vocab.txt"},
+        "special": "harrachi",
+    },
     "Habibi MSA (arabe standard, cours NIBRAS)": {
         "dossier": MODELES / "habibi-msa",
         "depots": ["SWivid/Habibi-TTS"],
@@ -103,6 +109,10 @@ def assurer_vocoder():
 
 def assurer_modele(nom):
     info = MODELES_VOIX[nom]
+    if info.get("special") == "harrachi":
+        import darija_plus
+
+        return darija_plus.assurer_harrachi(MODELES, log)
     dossier = info["dossier"]
     chemins = {k: dossier / v for k, v in info["fichiers"].items()}
     if all(p.exists() for p in chemins.values()):
@@ -140,8 +150,22 @@ def modele(nom):
     if nom not in _modeles:
         ch = assurer_modele(nom)
         log(f"Chargement de {nom}...")
-        _modeles[nom] = load_model(DiT, CONFIG_DIT, str(ch["ckpt"]), vocab_file=str(ch["vocab"]))
+        cfg = CONFIG_DIT
+        if MODELES_VOIX[nom].get("special") == "harrachi":
+            import darija_plus
+
+            cfg = darija_plus.CONFIG_HARRACHI
+        _modeles[nom] = load_model(DiT, cfg, str(ch["ckpt"]), vocab_file=str(ch["vocab"]))
     return _modeles[nom]
+
+
+def preparer_texte(nom_modele, texte):
+    """EL-HARRACHI attend un texte nettoye (alif sans hamza, sans guillemets...)."""
+    if MODELES_VOIX.get(nom_modele, {}).get("special") == "harrachi":
+        import darija_plus
+
+        return darija_plus.normaliser_darija(texte)
+    return texte
 
 
 def transcrire(wav_path):
@@ -295,7 +319,7 @@ def _generer(nom_modele, nom_voix, voix_perso, texte_ref, texte, vitesse, qualit
     log(f"Generation ({nom_modele}, nfe={nfe}, vitesse={vitesse}, graine={graine})...")
     progress(0.3, desc="Je fabrique la voix (quelques minutes sans carte graphique)")
     wave, sr, _ = infer_process(
-        ref_audio, texte_ref_ok, texte, mdl, voc,
+        ref_audio, texte_ref_ok, preparer_texte(nom_modele, texte), mdl, voc,
         nfe_step=nfe, speed=float(vitesse), show_info=log,
     )
     log(f"Termine en {time.time() - debut:.0f} s")

@@ -251,6 +251,7 @@ class ViralTrendAiService {
     fun friendlyErrorMessage(error: Throwable): String {
         val lower = error.message.orEmpty().lowercase()
         return when {
+            AiAvailability.isFirebaseMissing(error) -> AiAvailability.FIREBASE_MISSING_MESSAGE
             error is TimeoutCancellationException || error is RequestTimeoutException ->
                 "L’analyse des tendances virales a expiré. Réessayez."
             "app check" in lower || "403" in lower ->

@@ -113,4 +113,17 @@ class SawtVoixLessonTest {
             assertFalse(r.spokenLines.any { it.text.isBlank() })
         }
     }
+
+    @Test
+    fun switching_to_fast_darija_picks_a_fixed_voice_and_back() {
+        val base = SawtVoiceDefaults.forRole(LessonLanguage.DARIJA, VoiceRole.MAITRESSE)
+        val rapide = SawtVoiceDefaults.withModel(base, "rapide", LessonLanguage.DARIJA, VoiceRole.MAITRESSE)
+        assertEquals("rapide", rapide.pcModel)
+        assertEquals("dz:loubna", rapide.pcVoiceId)
+        val hd = SawtVoiceDefaults.withModel(rapide, "harrachi", LessonLanguage.DARIJA, VoiceRole.MAITRESSE)
+        assertEquals("harrachi", hd.pcModel)
+        assertFalse(hd.pcVoiceId.startsWith("dz:"))
+        val kept = SawtVoiceDefaults.withModel(rapide.copy(pcVoiceId = "dz:rawi"), "rapide", LessonLanguage.DARIJA, VoiceRole.MAITRESSE)
+        assertEquals("dz:rawi", kept.pcVoiceId)
+    }
 }

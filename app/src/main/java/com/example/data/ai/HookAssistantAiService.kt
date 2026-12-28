@@ -497,6 +497,7 @@ class HookAssistantAiService {
         val raw = error.message.orEmpty()
         val lower = raw.lowercase()
         return when {
+            AiAvailability.isFirebaseMissing(error) -> AiAvailability.FIREBASE_MISSING_MESSAGE
             error is TimeoutCancellationException || error is RequestTimeoutException ->
                 "La réponse a pris trop de temps. Vérifiez votre connexion et réessayez."
             "app check" in lower || "403" in lower ->

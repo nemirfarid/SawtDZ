@@ -259,6 +259,7 @@ class SceneImageAiService {
         val raw = error.message.orEmpty()
         val lower = raw.lowercase()
         return when {
+            AiAvailability.isFirebaseMissing(error) -> AiAvailability.FIREBASE_MISSING_MESSAGE
             error is TimeoutCancellationException || error is RequestTimeoutException ->
                 "La génération d’image IA a expiré (60 s). Réessayez."
             "app check" in lower || "403" in lower ->
