@@ -14,7 +14,7 @@ env:
   INSTALL: |
     python -m pip install -q --upgrade pip
     pip install -q torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
-    pip install -q chatterbox-tts==0.1.7 peft==0.17.1 pyarrow huggingface_hub scipy
+    pip install -q chatterbox-tts==0.1.7 peft==0.17.1 "pyarrow<18" huggingface_hub scipy
 
 jobs:
   preparer:
