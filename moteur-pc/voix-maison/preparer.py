@@ -31,7 +31,7 @@ for f in fichiers:
         except Exception:
             continue
         y = y.mean(axis=1); d = len(y) / sr
-        if not (2.5 <= d <= 20):
+        if not (2.5 <= d <= 32):
             continue
         y16 = resample_poly(y, 16000, sr).astype(np.float32) if sr != 16000 else y
         y16 = y16 / max(1e-4, np.abs(y16).max()) * 0.9

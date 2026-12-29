@@ -6,7 +6,6 @@ Usage : python entrainer.py <donnees.pt> <vivier> <reprise|-> <sortie> <minutes>
 import json, random, re, sys, time
 from pathlib import Path
 import librosa, numpy as np, soundfile as sf, torch, torch.nn.functional as F
-from peft import LoraConfig, inject_adapter_in_model, get_peft_model_state_dict, set_peft_model_state_dict
 from chatterbox.mtl_tts import ChatterboxMultilingualTTS
 from chatterbox.models.t3.modules.cond_enc import T3Cond
 from chatterbox.models.s3tokenizer import S3_SR
@@ -21,12 +20,26 @@ data = torch.load(D, weights_only=False)
 ex, par_loc, val = data["ex"], data["par_loc"], set(data["val"])
 train = [i for i in range(len(ex)) if i not in val]
 
-cfg = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05,
-                 target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"])
-inject_adapter_in_model(cfg, t3.tfmr)
+class LoRA(torch.nn.Module):
+    """Petite couche apprise ajoutée à côté d'une couche figée du modèle (W + B·A·échelle)."""
+    def __init__(self, base, r=16, alpha=32):
+        super().__init__()
+        self.base, self.echelle = base, alpha / r
+        self.lora_A = torch.nn.Parameter(torch.randn(r, base.in_features) * 0.01)
+        self.lora_B = torch.nn.Parameter(torch.zeros(base.out_features, r))
+    def forward(self, x):
+        return self.base(x) + (x @ self.lora_A.t() @ self.lora_B.t()) * self.echelle
+
+CIBLES = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+for nom_mod, mod in list(t3.tfmr.named_modules()):
+    for enfant in CIBLES:
+        if isinstance(getattr(mod, enfant, None), torch.nn.Linear):
+            setattr(mod, enfant, LoRA(getattr(mod, enfant)))
+def etat_lora():
+    return {k: v.detach().clone() for k, v in t3.tfmr.state_dict().items() if "lora_" in k}
 etat = {"pas": 0, "vus": 0, "pertes": []}
 if R != "-" and Path(R, "adaptateur.pt").exists():
-    set_peft_model_state_dict(t3.tfmr, torch.load(Path(R, "adaptateur.pt")))
+    t3.tfmr.load_state_dict(torch.load(Path(R, "adaptateur.pt")), strict=False)
     etat = json.loads(Path(R, "etat.json").read_text())
     print("reprise :", etat["pas"], "pas déjà faits", flush=True)
 for n, p in t3.named_parameters():
@@ -67,7 +80,7 @@ while time.time() < fin:
         if etat["pas"] % 10 == 0:
             print(f"pas {etat['pas']} ({etat['vus']} extraits) perte {np.mean(etat['pertes'][-10:]):.3f}", flush=True)
 t3.eval()
-torch.save(get_peft_model_state_dict(t3.tfmr), S / "adaptateur.pt"); torch.save(opt.state_dict(), S / "optim.pt")
+torch.save(etat_lora(), S / "adaptateur.pt"); torch.save(opt.state_dict(), S / "optim.pt")
 (S / "etat.json").write_text(json.dumps(etat))
 try:
     with torch.inference_mode():

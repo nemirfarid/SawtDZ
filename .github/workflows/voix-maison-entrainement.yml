@@ -14,7 +14,7 @@ env:
   INSTALL: |
     python -m pip install -q --upgrade pip
     pip install -q torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
-    pip install -q chatterbox-tts==0.1.7 peft==0.17.1 "pyarrow<18" huggingface_hub scipy
+    pip install -q chatterbox-tts==0.1.7 "pyarrow<18" huggingface_hub scipy
 
 jobs:
   preparer:
@@ -47,6 +47,7 @@ jobs:
         if: always()
         with: {name: tranche1, path: t1/, retention-days: 7}
       - name: Ranger les extraits
+        if: always()
         run: bash moteur-pc/voix-maison/ranger.sh t1 "${{ github.token }}" "${{ github.repository }}"
 
   tranche2:
@@ -68,4 +69,5 @@ jobs:
         if: always()
         with: {name: tranche2, path: t2/, retention-days: 7}
       - name: Ranger les extraits
+        if: always()
         run: bash moteur-pc/voix-maison/ranger.sh t2 "${{ github.token }}" "${{ github.repository }}"
