@@ -1,0 +1,71 @@
+name: Voix maison darija (étape 2 : entraînement)
+
+# Apprend l'accent algérien à Chatterbox (MIT) sur les 10 h algériennes du corpus Omnilingual (CC BY 4.0),
+# sur processeur gratuit GitHub, par tranches de ~5 h qui reprennent l'adaptateur de la tranche d'avant.
+# Après chaque tranche : 3 phrases BEAUTIZY avec la voix maison -> branche voix-maison-resultats (etape2/).
+
+on:
+  push:
+    branches: [voix-maison]
+    paths: ['moteur-pc/voix-maison/preparer.py', 'moteur-pc/voix-maison/entrainer.py', '.github/workflows/voix-maison-entrainement.yml']
+  workflow_dispatch:
+
+env:
+  INSTALL: |
+    python -m pip install -q --upgrade pip
+    pip install -q torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+    pip install -q chatterbox-tts==0.1.7 peft==0.17.1 pyarrow huggingface_hub scipy
+
+jobs:
+  preparer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: bash -c "$INSTALL"
+      - run: python moteur-pc/voix-maison/inventaire.py inv
+      - run: python moteur-pc/voix-maison/preparer.py inv/donnees.pt
+      - uses: actions/upload-artifact@v4
+        with: {name: preparation, path: inv/, retention-days: 7}
+
+  tranche1:
+    needs: preparer
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: actions/download-artifact@v4
+        with: {name: preparation, path: inv}
+      - run: bash -c "$INSTALL" && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - run: python moteur-pc/voix-maison/entrainer.py inv/donnees.pt inv/vivier - t1 285
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: tranche1, path: t1/, retention-days: 7}
+      - name: Ranger les extraits
+        run: bash moteur-pc/voix-maison/ranger.sh t1 "${{ github.token }}" "${{ github.repository }}"
+
+  tranche2:
+    needs: [preparer, tranche1]
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: actions/download-artifact@v4
+        with: {name: preparation, path: inv}
+      - uses: actions/download-artifact@v4
+        with: {name: tranche1, path: t1}
+      - run: bash -c "$INSTALL" && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - run: python moteur-pc/voix-maison/entrainer.py inv/donnees.pt inv/vivier t1 t2 285
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: tranche2, path: t2/, retention-days: 7}
+      - name: Ranger les extraits
+        run: bash moteur-pc/voix-maison/ranger.sh t2 "${{ github.token }}" "${{ github.repository }}"
