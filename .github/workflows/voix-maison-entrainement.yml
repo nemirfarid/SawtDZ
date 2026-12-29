@@ -1,4 +1,4 @@
-name: Voix maison darija (étape 2 : entraînement)
+name: 'Voix maison darija (étape 2, entraînement)'
 
 # Apprend l'accent algérien à Chatterbox (MIT) sur les 10 h algériennes du corpus Omnilingual (CC BY 4.0),
 # sur processeur gratuit GitHub, par tranches de ~5 h qui reprennent l'adaptateur de la tranche d'avant.

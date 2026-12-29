@@ -10,7 +10,7 @@ name: Voix maison darija (étape 1)
 on:
   push:
     branches: [voix-maison]
-    paths: ['moteur-pc/voix-maison/**', '.github/workflows/voix-maison.yml']
+    paths: ['moteur-pc/voix-maison/inventaire.py', 'moteur-pc/voix-maison/gen_chatterbox.py', 'moteur-pc/voix-maison/evaluer.py', '.github/workflows/voix-maison.yml']
   workflow_dispatch:
 
 jobs:
