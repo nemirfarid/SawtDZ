@@ -144,6 +144,7 @@ fun StudioScreen(
     onOpenSettings: () -> Unit = {},
     onOpenFirebaseDiagnostic: () -> Unit = {},
     onOpenSawtVoix: () -> Unit = {},
+    onOpenCloudKeys: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -556,6 +557,29 @@ fun StudioScreen(
                                 color = MaterialTheme.colorScheme.secondary
                             )
                         }
+                        if (uiState.engineMode == VoiceEngineMode.NATIQ) {
+                            Text(
+                                text = "Vraies voix algériennes (Natiq Studio), utilisables en pub. Écris ton texte en darija, en lettres arabes. " +
+                                    "Coût : 3 jetons + 1 par 50 caractères (100 jetons offerts, puis packs dès 500 DA).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        if (uiState.engineMode == VoiceEngineMode.AI_CLOUD) {
+                            Text(
+                                text = "Gratuit avec ta clé Gemini (environ 10 voix par jour), sans Firebase.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        if (uiState.engineMode == VoiceEngineMode.NATIQ || uiState.engineMode == VoiceEngineMode.AI_CLOUD) {
+                            TextButton(
+                                onClick = onOpenCloudKeys,
+                                modifier = Modifier.testTag("studio_open_cloud_keys")
+                            ) {
+                                Text("Clés des voix (Natiq, Gemini)")
+                            }
+                        }
                         if (uiState.engineMode == VoiceEngineMode.PC_SAWT) {
                             Text(
                                 text = "Voix darija algérienne gratuite, fabriquée par SawtDZ PC sur ton ordinateur (même Wi-Fi). Écris ton texte en arabe, sans chiffres ni lettres latines.",
@@ -633,6 +657,7 @@ fun StudioScreen(
                                 text = when {
                                     uiState.engineMode == VoiceEngineMode.LOCAL_DEVICE -> "Générer hors-ligne"
                                     uiState.engineMode == VoiceEngineMode.PC_SAWT -> "Générer avec le PC"
+                                    uiState.engineMode == VoiceEngineMode.NATIQ -> "Générer la voix darija"
                                     uiState.darijaArabic.isNotBlank() -> stringResource(R.string.action_generate)
                                     else -> stringResource(R.string.action_adapt_and_speak)
                                 },

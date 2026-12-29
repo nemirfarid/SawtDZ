@@ -1,0 +1,58 @@
+name: SawtDZ voix darija en ligne (APK de test)
+
+# Branche d'essai : moteur « Darija pro » (Natiq Studio) et Studio IA avec une clé Gemini gratuite,
+# sans Firebase. Compile un APK installable depuis le téléphone. main n'est pas touché.
+
+on:
+  push:
+    branches: [voix-darija-cloud]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voix-cloud-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Créer une clé de signature de test
+        run: |
+          keytool -genkeypair -v -keystore debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Tests des moteurs de voix en ligne
+        run: |
+          for i in 1 2 3; do
+            gradle :app:testDebugUnitTest --tests 'com.example.CloudVoiceEnginesTest' --no-configuration-cache && exit 0
+            echo "::warning::Essai $i raté (souvent Maven Central 429), nouvel essai dans 30 s"; sleep 30
+          done
+          exit 1
+
+      - name: Compiler l'APK de test
+        run: gradle :app:assembleDebug --no-configuration-cache --stacktrace
+
+      - name: Renommer l'APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk SawtDZ-voix-darija.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SawtDZ-voix-darija-APK
+          path: SawtDZ-voix-darija.apk
+          retention-days: 14

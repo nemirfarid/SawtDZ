@@ -7,8 +7,9 @@ package com.example.data.ai
  */
 object AiAvailability {
     const val FIREBASE_MISSING_MESSAGE =
-        "Le Studio IA n'est pas activé dans cette version de l'appli (clés Firebase pas encore ajoutées). " +
-            "Écris ton texte en darija et choisis le moteur « Hors-ligne » pour fabriquer la voix."
+        "Cette fonction IA a besoin de Firebase, pas encore activé dans cette version. " +
+            "Pour fabriquer la voix, colle ta clé Gemini gratuite dans « Clés des voix » du Studio, " +
+            "ou choisis le moteur « Darija pro » (Natiq)."
 
     fun isFirebaseMissing(error: Throwable?): Boolean {
         var e = error

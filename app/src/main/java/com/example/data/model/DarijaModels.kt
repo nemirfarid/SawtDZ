@@ -256,7 +256,8 @@ enum class ClipSourceKind(val id: String, val labelFr: String) {
 
 enum class VoiceEngineMode(val id: String, val labelFr: String) {
     AI_CLOUD("ai_cloud", "Studio IA"),
-    PC_SAWT("pc_sawt", "PC darija HD"),
+    NATIQ("natiq", "Darija pro"),
+    PC_SAWT("pc_sawt", "PC"),
     LOCAL_DEVICE("local_device", "Hors-ligne")
 }
 

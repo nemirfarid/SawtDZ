@@ -39,6 +39,15 @@ private const val TAG = "DarijaAiService"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val TTS_TIMEOUT_MS = 45_000L
+private const val DIRECT_TTS_TIMEOUT_MS = 150_000L
+
+private const val ADAPTATION_DIRECT_SYSTEM =
+    "You are a senior Algerian viral Reels strategist and voiceover director. Convert the user's input into authentic, " +
+        "naturally spoken Algerian Darija (الدارجة الجزائرية), never stiff Modern Standard Arabic, never Moroccan or Egyptian words. " +
+        "Open with a 3-second hook, keep sentences short and speakable in one breath, use natural punctuation for pauses. " +
+        "Answer ONLY with a JSON object with these string fields: " +
+        "suggestedTitle (2 to 4 word French title), darijaArabic (Darija in Arabic script, light tashkeel only on ambiguous words), " +
+        "darijaArabizi (Latin Arabizi transliteration using 3, 7, 9, ch, kh, gh)."
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -60,7 +69,14 @@ data class DarijaAdaptation(
     val darijaArabizi: String
 )
 
-class DarijaAiService {
+/**
+ * [geminiKeyProvider] : clé Gemini gratuite enregistrée sur le téléphone. Si elle existe, la voix et
+ * l'adaptation passent directement par Gemini, sans Firebase (l'APK GitHub n'a pas Firebase).
+ */
+class DarijaAiService(private val geminiKeyProvider: () -> String = { "" }) {
+
+    private val directKey: String get() = runCatching { geminiKeyProvider() }.getOrDefault("").trim()
+
 
     private val adaptationSchema = Schema.obj(
         properties = mapOf(
@@ -339,7 +355,15 @@ class DarijaAiService {
             appendLine(inputText.trim())
         }
 
-        val jsonString = runWithFallback(
+        val key = directKey
+        val jsonString = if (key.isNotEmpty()) {
+            GeminiDirectClient.generateText(
+                apiKey = key,
+                system = ADAPTATION_DIRECT_SYSTEM,
+                prompt = prompt,
+                jsonOutput = true
+            ).trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        } else runWithFallback(
             primary = primaryAdapterModel,
             fallback = fallbackAdapterModel
         ) { model ->
@@ -379,7 +403,6 @@ class DarijaAiService {
         tone: SpeechTone,
         pace: DeliveryPace = DeliveryPace.NORMAL
     ): ParsedAudio {
-        val model = createTtsModel(voice)
         val ttsPrompt = buildString {
             appendLine("Perform this Algerian Darija voiceover script EXACTLY as written — no intro, no translation, no commentary.")
             appendLine("Voice direction: Native Algerian speaker, ${dialect.instructionHint}")
@@ -390,6 +413,14 @@ class DarijaAiService {
             appendLine(textToSpeak.trim())
         }
 
+        val key = directKey
+        if (key.isNotEmpty()) {
+            return withTimeout(DIRECT_TTS_TIMEOUT_MS) {
+                GeminiDirectClient.synthesize(key, ttsPrompt, voice.prebuiltVoiceName)
+            }
+        }
+
+        val model = createTtsModel(voice)
         val response = withTimeout(TTS_TIMEOUT_MS) {
             model.generateContent(ttsPrompt)
         }
@@ -620,6 +651,8 @@ class DarijaAiService {
         val raw = error.message.orEmpty()
         val lower = raw.lowercase()
         return when {
+            error is GeminiKeyException || error is NatiqException ->
+                raw.ifBlank { "Le service de voix n'a pas répondu. Réessaie." }
             AiAvailability.isFirebaseMissing(error) -> AiAvailability.FIREBASE_MISSING_MESSAGE
             error is TimeoutCancellationException || error is RequestTimeoutException ->
                 "La génération a pris trop de temps. Vérifiez votre connexion et réessayez."

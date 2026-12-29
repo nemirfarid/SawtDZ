@@ -99,7 +99,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class SawtDzViewModel(application: Application) : AndroidViewModel(application) {
-    private val aiService = DarijaAiService()
+    private val cloudKeys = com.example.data.voice.CloudVoiceKeysStore(application.applicationContext)
+    private val natiqClient = com.example.data.ai.NatiqClient(application.applicationContext)
+    private val aiService = DarijaAiService { cloudKeys.geminiKey }
     private val hookAssistantService = HookAssistantAiService()
     private val sceneImageService = SceneImageAiService()
     private val viralTrendService = ViralTrendAiService()
@@ -481,6 +483,10 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
             generateSpeechLocal()
             return
         }
+        if (snapshot.engineMode == VoiceEngineMode.NATIQ) {
+            generateSpeechNatiq()
+            return
+        }
         if (snapshot.engineMode == VoiceEngineMode.PC_SAWT) {
             generateSpeechPc()
             return
@@ -558,6 +564,10 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
         val snapshot = _uiState.value
         if (snapshot.engineMode == VoiceEngineMode.LOCAL_DEVICE) {
             generateSpeechLocal()
+            return
+        }
+        if (snapshot.engineMode == VoiceEngineMode.NATIQ) {
+            generateSpeechNatiq()
             return
         }
         if (snapshot.engineMode == VoiceEngineMode.PC_SAWT) {
@@ -677,6 +687,84 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(phase = StudioPhase.Error(e.localizedMessage ?: "Le PC n'a pas pu fabriquer la voix."))
                 }
+            }
+        }
+    }
+
+    /** Voix darija native via Natiq Studio : la voix Natiq suit le genre de la voix choisie dans SawtDZ. */
+    private suspend fun synthesizeWithNatiq(
+        text: String,
+        voice: com.example.data.model.DarijaVoice,
+        pace: DeliveryPace
+    ): com.example.data.audio.ParsedAudio {
+        val key = cloudKeys.natiqKey
+        if (key.isBlank()) {
+            throw com.example.data.ai.NatiqException(
+                "Ajoute d'abord ta clé Natiq : bouton « Clés des voix » dans le Studio."
+            )
+        }
+        val natiqVoice = if (voice.gender == com.example.data.model.VoiceGender.MALE) {
+            cloudKeys.natiqMaleVoice
+        } else {
+            cloudKeys.natiqFemaleVoice
+        }
+        val speed = when (pace) {
+            DeliveryPace.RELAXED -> "slow"
+            DeliveryPace.NORMAL -> "normal"
+            DeliveryPace.FAST_REEL -> "normal"
+        }
+        return natiqClient.synthesize(
+            apiKey = key,
+            text = text,
+            voiceId = natiqVoice,
+            purpose = cloudKeys.natiqPurpose,
+            speed = speed,
+            onTokens = { cloudKeys.natiqTokensLeft = it }
+        )
+    }
+
+    private fun generateSpeechNatiq() {
+        val snapshot = _uiState.value
+        val textToSpeak = snapshot.darijaArabic.trim().ifBlank { snapshot.sourceText.trim() }
+        if (textToSpeak.isEmpty()) {
+            _uiState.update { it.copy(phase = StudioPhase.Error("Écris d'abord le texte darija.")) }
+            return
+        }
+        if (snapshot.phase is StudioPhase.Adapting || snapshot.phase is StudioPhase.Synthesizing) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(phase = StudioPhase.Synthesizing) }
+            try {
+                val parsedAudio = synthesizeWithNatiq(textToSpeak, snapshot.selectedVoice, snapshot.selectedPace)
+                val title = snapshot.clipTitle.trim()
+                    .ifBlank { textToSpeak.take(28).trim() }
+                    .ifBlank { "Voix darija" }
+                val savedClip = repository.saveGeneratedClip(
+                    title = title,
+                    sourceText = snapshot.sourceText.trim().ifBlank { textToSpeak },
+                    darijaArabic = textToSpeak,
+                    darijaArabizi = snapshot.darijaArabizi.trim(),
+                    voiceId = snapshot.selectedVoice.id,
+                    dialect = snapshot.selectedDialect,
+                    tone = snapshot.selectedTone,
+                    parsedAudio = parsedAudio,
+                    sourceKind = ClipSourceKind.AI_TTS,
+                    category = snapshot.selectedCategory
+                )
+                val tokens = cloudKeys.natiqTokensLeft
+                _uiState.update {
+                    it.copy(
+                        phase = StudioPhase.Idle,
+                        clipTitle = title,
+                        lastGeneratedClip = savedClip,
+                        toastMessage = "Voix darija prête" + if (tokens >= 0) " ($tokens jetons Natiq restants)." else "."
+                    )
+                }
+                player.togglePlay(savedClip.id, savedClip.filePath, savedClip.durationMs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Natiq TTS failed", e)
+                _uiState.update { it.copy(phase = StudioPhase.Error(aiService.friendlyErrorMessage(e))) }
             }
         }
     }
@@ -1044,7 +1132,9 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             try {
-                val parsedAudio = if (stateSnapshot.engineMode == VoiceEngineMode.AI_CLOUD) {
+                val parsedAudio = if (stateSnapshot.engineMode == VoiceEngineMode.NATIQ) {
+                    synthesizeWithNatiq(updatedScript, alternateVoice, stateSnapshot.selectedPace)
+                } else if (stateSnapshot.engineMode == VoiceEngineMode.AI_CLOUD) {
                     aiService.synthesizeDarijaSpeech(
                         textToSpeak = updatedScript,
                         voice = alternateVoice,
@@ -1071,7 +1161,7 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     dialect = dialect,
                     tone = tone,
                     parsedAudio = parsedAudio,
-                    sourceKind = if (stateSnapshot.engineMode == VoiceEngineMode.AI_CLOUD) {
+                    sourceKind = if (stateSnapshot.engineMode == VoiceEngineMode.AI_CLOUD || stateSnapshot.engineMode == VoiceEngineMode.NATIQ) {
                         ClipSourceKind.AI_TTS
                     } else {
                         ClipSourceKind.LOCAL_TTS
@@ -1244,7 +1334,9 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                             dialogueSynthesisStatus = "Voix ${speakerVoice.displayName} (${idx + 1}/${validLines.size})…"
                         )
                     }
-                    val parsed = if (snapshot.engineMode == VoiceEngineMode.AI_CLOUD) {
+                    val parsed = if (snapshot.engineMode == VoiceEngineMode.NATIQ) {
+                        synthesizeWithNatiq(line.textAr, speakerVoice, snapshot.selectedPace)
+                    } else if (snapshot.engineMode == VoiceEngineMode.AI_CLOUD) {
                         aiService.synthesizeDarijaSpeech(
                             textToSpeak = line.textAr,
                             voice = speakerVoice,
@@ -1281,7 +1373,7 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                     dialect = snapshot.selectedDialect,
                     tone = snapshot.selectedTone,
                     parsedAudio = mergedAudio,
-                    sourceKind = if (snapshot.engineMode == VoiceEngineMode.AI_CLOUD) {
+                    sourceKind = if (snapshot.engineMode == VoiceEngineMode.AI_CLOUD || snapshot.engineMode == VoiceEngineMode.NATIQ) {
                         ClipSourceKind.AI_TTS
                     } else {
                         ClipSourceKind.LOCAL_TTS
@@ -2090,7 +2182,9 @@ class SawtDzViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     )
                 }
-                val parsedAudio = aiService.synthesizeDarijaSpeech(
+                val parsedAudio = if (snapshot.engineMode == VoiceEngineMode.NATIQ) {
+                    synthesizeWithNatiq(kit.fullScriptAr, snapshot.selectedVoice, DeliveryPace.FAST_REEL)
+                } else aiService.synthesizeDarijaSpeech(
                     textToSpeak = kit.fullScriptAr,
                     voice = snapshot.selectedVoice,
                     dialect = snapshot.selectedDialect,

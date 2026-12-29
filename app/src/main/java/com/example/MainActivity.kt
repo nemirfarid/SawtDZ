@@ -113,6 +113,7 @@ private fun SawtDzAppRoot(
     var showPlayerSheet by remember { mutableStateOf(false) }
     var showFirebaseDiagnosticSheet by remember { mutableStateOf(false) }
     var showSawtVoix by remember { mutableStateOf(false) }
+    var showCloudKeys by remember { mutableStateOf(false) }
 
     val activeClip = remember(playbackState.activeClipId, uiState.clips) {
         playbackState.activeClipId?.let { id ->
@@ -471,6 +472,7 @@ private fun SawtDzAppRoot(
                             onOpenSettings = { viewModel.setCreatorProfileSheetVisible(true) },
                             onOpenFirebaseDiagnostic = { showFirebaseDiagnosticSheet = true },
                             onOpenSawtVoix = { showSawtVoix = true },
+                            onOpenCloudKeys = { showCloudKeys = true },
                             modifier = Modifier.weight(1f)
                         )
 
@@ -751,6 +753,10 @@ private fun SawtDzAppRoot(
                 showFirebaseDiagnosticSheet = true
             }
         )
+    }
+
+    if (showCloudKeys) {
+        com.example.ui.screens.CloudVoiceKeysScreen(onDismiss = { showCloudKeys = false })
     }
 
     if (showSawtVoix) {
