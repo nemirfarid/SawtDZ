@@ -1,0 +1,107 @@
+name: Essai voix darija v3 (sans voix de vraie personne)
+
+# Compare des voix darija gratuites sur 3 phrases BEAUTIZY, sans voix de référence humaine :
+# Lahgtna-OmniVoice (dialecte algérien), OmniVoice (arq), Microsoft Amina (ar-DZ),
+# puis Habibi ALG et KasbahTTS qui clonent la voix synthétique Lahgtna.
+# Mesures : classifieur de dialecte (probabilité « algérien ») + écart de transcription Whisper.
+# Résultats rangés sur la branche essai-voix-darija-v3-resultats.
+
+on:
+  push:
+    branches: [essai-voix-darija-v3]
+    paths: ['moteur-pc/essais-v3/**', '.github/workflows/essai-voix-v3.yml']
+
+jobs:
+  omni:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        moteur: [lahgtna, omnivoice]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - name: Installer
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "git+https://github.com/Oddadmix/Lahgtna-OmniVoice.git" soundfile
+      - name: Générer
+        run: python moteur-pc/essais-v3/gen_omni.py ${{ matrix.moteur }} sortie
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'voix-${{ matrix.moteur }}', path: sortie/, retention-days: 7}
+
+  edge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null && pip install -q edge-tts
+      - run: python moteur-pc/essais-v3/gen_edge.py sortie
+      - uses: actions/upload-artifact@v4
+        with: {name: voix-amina, path: sortie/, retention-days: 7}
+
+  f5:
+    needs: omni
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        modele: [habibi-alg, kasbah]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: actions/download-artifact@v4
+        with: {name: voix-lahgtna, path: lahgtna}
+      - name: Installer
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null
+          python -m pip install -q --upgrade pip
+          pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q f5-tts==1.2.0 habibi-tts==0.1.4 gradio==6.34.0 kokoro-onnx==0.7.0 imageio-ffmpeg soundfile pyarrow librosa
+      - name: Générer
+        env: {VOIX_PAS_DE_NAVIGATEUR: '1'}
+        run: python moteur-pc/essais-v3/gen_f5.py ${{ matrix.modele }} lahgtna sortie
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'voix-${{ matrix.modele }}', path: sortie/, retention-days: 7}
+
+  evaluer:
+    needs: [omni, edge, f5]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'voix-*', path: tout, merge-multiple: true}
+      - name: Installer
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          python -m pip install -q --upgrade pip
+          pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "transformers==5.26.0" accelerate scipy soundfile librosa pyarrow huggingface_hub sentencepiece
+      - name: Mesurer
+        run: |
+          rm -f tout/reference.json
+          python moteur-pc/essais-v3/evaluer.py tout
+      - name: Ranger sur la branche essai-voix-darija-v3-resultats
+        if: always()
+        run: |
+          mkdir -p depot/essai-v3
+          for f in tout/*.wav; do ffmpeg -hide_banner -loglevel error -y -i "$f" -ar 24000 -ac 1 -c:a libmp3lame -b:a 160k "depot/essai-v3/$(basename "${f%.wav}").mp3"; done
+          cp tout/resultats.json depot/essai-v3/ 2>/dev/null || true
+          cd depot && git init -q -b essai-voix-darija-v3-resultats
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git add -A && git commit -qm "Essai voix v3 (run ${{ github.run_id }})"
+          git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:essai-voix-darija-v3-resultats
