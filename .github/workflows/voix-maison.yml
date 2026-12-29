@@ -1,0 +1,83 @@
+name: Voix maison darija (étape 1)
+
+# Notre propre voix darija, à partir de données et d'un modèle permis en pub :
+#  1. inventaire : tout le sous-ensemble algérien (arq_Arab) du corpus Omnilingual (CC BY 4.0)
+#  2. voix : Chatterbox Multilingual (MIT) avec une empreinte de voix moyenne de 12 locutrices
+#  3. mesure : classifieur de dialecte (algérien ?) + écart de transcription Whisper
+# Seuls les MP3 fabriqués et les chiffres vont sur la branche voix-maison-resultats ;
+# les vraies voix du corpus restent dans un artefact privé de 3 jours.
+
+on:
+  push:
+    branches: [voix-maison]
+    paths: ['moteur-pc/voix-maison/**', '.github/workflows/voix-maison.yml']
+  workflow_dispatch:
+
+jobs:
+  inventaire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install -q numpy scipy soundfile librosa pyarrow huggingface_hub
+      - run: python moteur-pc/voix-maison/inventaire.py inv
+      - uses: actions/upload-artifact@v4
+        with: {name: vivier, path: inv/, retention-days: 3}
+
+  voix:
+    needs: inventaire
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: actions/download-artifact@v4
+        with: {name: vivier, path: inv}
+      - name: Installer
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q chatterbox-tts==0.1.7
+      - run: python moteur-pc/voix-maison/gen_chatterbox.py inv/vivier sortie
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: voix-chatterbox, path: sortie/, retention-days: 7}
+
+  evaluer:
+    needs: [inventaire, voix]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: actions/download-artifact@v4
+        with: {name: vivier, path: inv}
+      - uses: actions/download-artifact@v4
+        with: {name: voix-chatterbox, path: tout}
+        continue-on-error: true
+      - name: Installer
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          python -m pip install -q --upgrade pip
+          pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "transformers==5.26.0" accelerate scipy soundfile librosa huggingface_hub sentencepiece
+      - name: Mesurer
+        continue-on-error: true
+        run: python moteur-pc/voix-maison/evaluer.py tout inv/vivier
+      - name: Ranger sur la branche voix-maison-resultats
+        if: always()
+        run: |
+          mkdir -p depot/etape1
+          for f in tout/*.wav; do [ -f "$f" ] && ffmpeg -hide_banner -loglevel error -y -i "$f" -ar 24000 -ac 1 -c:a libmp3lame -b:a 160k "depot/etape1/$(basename "${f%.wav}").mp3"; done
+          cp tout/resultats.json tout/configs.json depot/etape1/ 2>/dev/null || true
+          cp inv/inventaire.json depot/etape1/ 2>/dev/null || true
+          cd depot && git init -q -b voix-maison-resultats
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git add -A && git commit -qm "Voix maison étape 1 (run ${{ github.run_id }})"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:voix-maison-resultats
