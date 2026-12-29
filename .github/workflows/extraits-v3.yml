@@ -1,0 +1,24 @@
+name: Extraits voix darija v3 (sans attendre la mesure)
+
+# Récupère les voix déjà fabriquées par le run de l'essai v3 et les range en MP3
+# sur la branche essai-voix-darija-v3-extraits.
+on:
+  push:
+    branches: [essai-voix-darija-v3]
+    paths: ['.github/workflows/extraits-v3.yml']
+
+jobs:
+  extraits:
+    runs-on: ubuntu-latest
+    permissions: {contents: write, actions: read}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'voix-*', path: tout, merge-multiple: true, run-id: 52573671316, github-token: '${{ github.token }}'}
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          mkdir -p depot/extraits
+          for f in tout/*.wav; do ffmpeg -hide_banner -loglevel error -y -i "$f" -ar 24000 -ac 1 -c:a libmp3lame -b:a 160k "depot/extraits/$(basename "${f%.wav}").mp3"; done
+          cd depot && git init -q -b essai-voix-darija-v3-extraits
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git add -A && git commit -qm "Extraits voix v3"
+          git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:essai-voix-darija-v3-extraits
