@@ -1,0 +1,69 @@
+{
+ "resume": {
+  "source": "facebook/omnilingual-asr-corpus, arq_Arab, CC BY 4.0",
+  "heures_total": 10.06,
+  "locuteurs": 7,
+  "heures_femmes": 5.52,
+  "locutrices": 4,
+  "heures_femmes_propres(>=25dB)": 5.52,
+  "plus_grosse_locutrice_min": 135.45
+ },
+ "locuteurs": [
+  {
+   "locuteur": "spk03",
+   "minutes": 135.45,
+   "extraits": 297,
+   "hauteur_hz": 189,
+   "genre_estime": "femme",
+   "proprete_db": 34.1
+  },
+  {
+   "locuteur": "spk04",
+   "minutes": 124.84,
+   "extraits": 298,
+   "hauteur_hz": 208,
+   "genre_estime": "femme",
+   "proprete_db": 28.5
+  },
+  {
+   "locuteur": "spk06",
+   "minutes": 118.42,
+   "extraits": 298,
+   "hauteur_hz": 129,
+   "genre_estime": "homme",
+   "proprete_db": 51.0
+  },
+  {
+   "locuteur": "spk05",
+   "minutes": 105.07,
+   "extraits": 298,
+   "hauteur_hz": 95,
+   "genre_estime": "homme",
+   "proprete_db": 36.4
+  },
+  {
+   "locuteur": "spk07",
+   "minutes": 49.36,
+   "extraits": 106,
+   "hauteur_hz": 101,
+   "genre_estime": "homme",
+   "proprete_db": 48.4
+  },
+  {
+   "locuteur": "spk02",
+   "minutes": 38.22,
+   "extraits": 83,
+   "hauteur_hz": 240,
+   "genre_estime": "femme",
+   "proprete_db": 48.7
+  },
+  {
+   "locuteur": "spk01",
+   "minutes": 32.52,
+   "extraits": 109,
+   "hauteur_hz": 258,
+   "genre_estime": "femme",
+   "proprete_db": 52.5
+  }
+ ]
+}

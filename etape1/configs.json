@@ -1,0 +1,14 @@
+{
+ "maison-a": {
+  "amorce": "f01-1.wav",
+  "melange": true
+ },
+ "maison-b": {
+  "amorce": "f02-1.wav",
+  "melange": true
+ },
+ "pure-a": {
+  "amorce": "f01-1.wav",
+  "melange": false
+ }
+}
