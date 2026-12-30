@@ -1,0 +1,62 @@
+{
+  "mode": "fabriquer",
+  "lot": "02-voix-videos-en-attente",
+  "voix_concues": {},
+  "prises": [
+    {
+      "id": "v3-moi-2026-2027",
+      "modele": "gemini-3.8-flash-tts",
+      "voix": "@oranaise",
+      "texte": "V3",
+      "style": "S2-ton-seul",
+      "ok": true,
+      "duree_s": 11.23
+    },
+    {
+      "id": "v4-prepare-toi-nouvel-an",
+      "modele": "gemini-3.8-flash-tts",
+      "voix": "@oranaise",
+      "texte": "V4",
+      "style": "S2-ton-seul",
+      "ok": true,
+      "duree_s": 15.5
+    },
+    {
+      "id": "v5-3-resolutions-2027",
+      "modele": "gemini-3.8-flash-tts",
+      "voix": "@oranaise",
+      "texte": "V5",
+      "style": "S2-ton-seul",
+      "ok": false,
+      "erreur": "limite du jour atteinte : HTTP 429 : {\"message\": \"Rate limit exceeded for model gemini-3.8-flash-tts (limit: 10 requests per day on Free Tier). Please retry in 13h18m44s or upgrade your tier at https://aistudio.google.com/rate-limit.\", \"code\": \"too_many_requests\"}"
+    },
+    {
+      "id": "v6-ma-mere-vs-moi-fille",
+      "modele": "gemini-3.8-flash-tts",
+      "voix": "@oranaise",
+      "texte": "V6-fille",
+      "style": "S2-ton-seul",
+      "ok": false,
+      "erreur": "reportee : limite du jour atteinte pour ce modele"
+    },
+    {
+      "id": "v6-ma-mere-vs-moi-maman",
+      "modele": "gemini-3.8-flash-lite-tts",
+      "voix": "Gacrux",
+      "texte": "V6-maman",
+      "style": "S-maman",
+      "ok": true,
+      "duree_s": 1.47
+    },
+    {
+      "id": "pub-beautizy-pro",
+      "modele": "gemini-3.8-flash-tts",
+      "voix": "@oranaise",
+      "texte": "PRO",
+      "style": "S-pub",
+      "ok": false,
+      "erreur": "reportee : limite du jour atteinte pour ce modele"
+    }
+  ],
+  "reussies": 3
+}
