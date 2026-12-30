@@ -1,0 +1,129 @@
+name: Voix Gemini (darija)
+
+# Fabrique les voix darija avec la synthese vocale Gemini de Google.
+# La cle est le secret GEMINI_API_KEY (jamais dans le code ni dans les journaux).
+# Lancement : modifier voix-gemini/commande.json sur la branche voix-gemini, ou bouton « Run workflow ».
+# Les voix et les rapports vont dans la branche voix-gemini-resultats. main n'est pas touche.
+
+on:
+  push:
+    branches: [voix-gemini]
+    paths: ['voix-gemini/commande.json']
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'verifier (teste la cle) ou fabriquer'
+        default: 'verifier'
+      lot:
+        description: 'fichier du lot, ex. lots/01-essai-reglages-dix-salons.json'
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: voix-gemini
+  cancel-in-progress: false
+
+jobs:
+  voix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      mode: ${{ steps.cmd.outputs.mode }}
+      lot: ${{ steps.cmd.outputs.lot }}
+      dossier: ${{ steps.cmd.outputs.dossier }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Lire la commande
+        id: cmd
+        env:
+          IN_MODE: ${{ github.event.inputs.mode }}
+          IN_LOT: ${{ github.event.inputs.lot }}
+        run: |
+          MODE="$IN_MODE"; LOT="$IN_LOT"
+          if [ -z "$MODE" ]; then
+            MODE=$(jq -r '.mode' voix-gemini/commande.json)
+            LOT=$(jq -r '.lot // ""' voix-gemini/commande.json)
+          fi
+          case "$MODE" in verifier|fabriquer) ;; *) echo "::error::mode inconnu"; exit 1;; esac
+          case "$LOT" in ""|lots/*.json) ;; *) echo "::error::lot invalide"; exit 1;; esac
+          NOM=$(basename "${LOT:-verification.json}" .json)
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "lot=$LOT" >> "$GITHUB_OUTPUT"
+          echo "dossier=resultats/$(date -u +%Y%m%d-%H%M)-$NOM-$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Fabriquer les voix
+        id: fab
+        continue-on-error: true
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MODE: ${{ steps.cmd.outputs.mode }}
+          LOT: ${{ steps.cmd.outputs.lot }}
+        run: python voix-gemini/fabriquer.py "$MODE" "voix-gemini/${LOT:-lots/aucun.json}" sortie
+
+      - name: Publier voix et rapport
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOSSIER: ${{ steps.cmd.outputs.dossier }}
+        run: |
+          mkdir -p sortie
+          bash voix-gemini/publier.sh sortie "$DOSSIER" "Voix Gemini : $DOSSIER"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: voix-gemini
+          path: sortie
+          retention-days: 5
+
+      - name: Resultat
+        if: steps.fab.outcome != 'success'
+        run: |
+          echo "::error::voir rapport.json"; exit 1
+
+  mesures:
+    needs: voix
+    if: always() && needs.voix.outputs.mode == 'fabriquer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: voix-gemini
+          path: sortie
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Installer les outils de mesure
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "transformers>=4.46,<5" soundfile scipy numpy
+
+      - name: Mesurer (dialecte, ecart au texte, debit)
+        env:
+          LOT: ${{ needs.voix.outputs.lot }}
+        run: |
+          REFKEY=$(jq -r '.texte_reference // "T-ecrit"' "voix-gemini/$LOT")
+          python voix-gemini/evaluer.py sortie "voix-gemini/$LOT" voix-gemini/reference/dix-salons-ai-studio.wav "$REFKEY"
+
+      - name: Publier les mesures
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOSSIER: ${{ needs.voix.outputs.dossier }}
+        run: |
+          mkdir -p m && cp sortie/mesures.json m/ 2>/dev/null || true
+          bash voix-gemini/publier.sh m "$DOSSIER" "Mesures : $DOSSIER"
