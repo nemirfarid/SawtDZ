@@ -1,0 +1,5 @@
+{
+  "mode": "verifier",
+  "cle": "absente",
+  "erreur": "Secret GEMINI_API_KEY absent : ajoute-le dans Settings > Secrets and variables > Actions."
+}
