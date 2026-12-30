@@ -1,0 +1,76 @@
+{
+  "nom": "02-voix-videos-en-attente",
+  "but": "Voix des videos en attente avec la voix choisie par NEMIR le 30 dec. (voix oranaise concue, voice_27yswf6yx5dl). Ordre = priorite ; ce qui depasse le quota du jour passe au lendemain.",
+  "pause_s": 22,
+  "texte_reference": "V3-ecrit",
+  "voix_connues": {
+    "oranaise": "voice_27yswf6yx5dl"
+  },
+  "styles": {
+    "S2-ton-seul": "Smiling, chatty WhatsApp voice note to a close friend: warm, lively, slightly fast, natural breaths.",
+    "S-pub": "Warm, confident and friendly, like a salon owner talking to another salon owner; lively but clear, short pauses between sentences.",
+    "S-maman": "Algerian Darija with a natural Oran accent. A warm, amused Algerian mother in her late fifties, half laughing, slightly regretful. Not Moroccan, not Egyptian, not Standard Arabic."
+  },
+  "textes": {
+    "V3-ecrit": "أنا في عام ستة وعشرين: نعيّط لخمس صالونات، حتى واحد ما يرد، ونستنى ساعتين.\nوأنا في عام سبعة وعشرين؟ نحجز في بيوتيزي في دقيقة، ونشوف السوم قبل ما نروح!",
+    "V3": "أنا في عام ستة وعشرين: نعيّط لخمس صالونات، حتى واحد ما يرد، ونستنى ساعتين.\nوأنا في عام سبعة وعشرين؟ نحجز في بيوتيزي في دڨيڨة، ونشوف السوم ڨبل ما نروح!",
+    "V4-ecrit": "واحد وثلاثين ديسمبر، والسهرة الليلة… وما عنديش حتى موعد!\nحليت بيوتيزي، لقيت صالون قريب، وحجزت في دقيقة.\nبروشينغ… ماكياج… والسوم بان قبل ما نروح.\nسنة جديدة، لوك جديد. احجزي من بيوتيزي!",
+    "V4": "واحد وثلاثين ديسمبر، والسهرة الليلة… وما عنديش حتى موعد!\nحليت بيوتيزي، لڨيت صالون ڨريب، وحجزت في دڨيڨة.\nبروشينغ… ماكياج… والسوم بان ڨبل ما نروح.\nسنة جديدة، لوك جديد. احجزي من بيوتيزي!",
+    "V5-ecrit": "ثلاث قرارات بيوتي لعام ألفين وسبعة وعشرين… والثالث راهو صعيب!\nالأول: ما نعيطش لعشرة صالونات… نحجز من بيوتيزي.\nالثاني: ما نستناش ساعة. نجي في الوقت، ونقعد طول.\nوالثالث… نهلا في روحي كل شهر! احجزي من بيوتيزي.",
+    "V5": "ثلاث قرارات بيوتي لعام ألفين وسبعة وعشرين… والثالث راهو صعيب!\nالأول: ما نعيطش لعشرة صالونات… نحجز من بيوتيزي.\nالثاني: ما نستناش ساعة. نجي في الوقت، ونڨعد طول.\nوالثالث… نهلا في روحي كل شهر! احجزي من بيوتيزي.",
+    "V6-fille-ecrit": "ماما كي تحب تدير موعد عند الكوافورة…\nتعيّط لعشرة، وحتى وحدة ما ترد!\nوأنا؟ بيوتيزي… دقيقة وحجزت لينا جوج!\nودرك ماما ولات تحجز من بيوتيزي!",
+    "V6-fille": "ماما كي تحب تدير موعد عند الكوافورة…\nتعيّط لعشرة، وحتى وحدة ما ترد!\nوأنا؟ بيوتيزي… دڨيڨة وحجزت لينا جوج!\nودرك ماما ولات تحجز من بيوتيزي!",
+    "V6-maman": "كون عرفتها بكري!",
+    "PRO-ecrit": "صالونك عامر، والتيليفون ما يحبسش؟\nتردّي على الميساجات… ولا تخدمي الزبونة اللي قدامك؟\nوفي الأخير، الكرسي فارغ… والزبونة نسات الموعد.\nختي، جرّبي فضاء المحترفين في بيوتيزي.\nالحجوزات توصلك مرتّبة، وتأكدي ولا ترفضي بضغطة وحدة.\nالزبونة تشوف غير الأوقات الفارغة، والحجز يتأكد وحدو إذا حبيتي.\nوتوصلها تذكرة العشية قبل الموعد، وساعتين قبل.\nوبطاقة الوفاء: كل زيارة بطابع، والزبونة ترجعلك.\nالمواعيد، الخدمات والفريق… كلش في بلاصة وحدة.\nكوني من الصالونات الأوائل: ابعثيلنا SALON في إنستغرام.",
+    "PRO": "صالونك عامر، والتيليفون ما يحبسش؟\nتردّي على الميساجات… ولا تخدمي الزبونة اللي ڨدامك؟\nوفي الأخير، الكرسي فارغ… والزبونة نسات الموعد.\nختي، جرّبي فضاء المحترفين في بيوتيزي.\nالحجوزات توصلك مرتّبة، وتأكدي ولا ترفضي بضغطة وحدة.\nالزبونة تشوف غير الأوقات الفارغة، والحجز يتأكد وحدو إذا حبيتي.\nوتوصلها تذكرة العشية ڨبل الموعد، وساعتين ڨبل.\nوبطاقة الوفاء: كل زيارة بطابع، والزبونة ترجعلك.\nالمواعيد، الخدمات والفريق… كلش في بلاصة وحدة.\nكوني من الصالونات الأوائل: ابعثيلنا SALON في إنستغرام."
+  },
+  "prises": [
+    {
+      "id": "v3-moi-2026-2027",
+      "voix": "@oranaise",
+      "style": "S2-ton-seul",
+      "texte": "V3",
+      "texte_ref": "V3-ecrit",
+      "modele": "gemini-3.8-flash-tts"
+    },
+    {
+      "id": "v4-prepare-toi-nouvel-an",
+      "voix": "@oranaise",
+      "style": "S2-ton-seul",
+      "texte": "V4",
+      "texte_ref": "V4-ecrit",
+      "modele": "gemini-3.8-flash-tts"
+    },
+    {
+      "id": "v5-3-resolutions-2027",
+      "voix": "@oranaise",
+      "style": "S2-ton-seul",
+      "texte": "V5",
+      "texte_ref": "V5-ecrit",
+      "modele": "gemini-3.8-flash-tts"
+    },
+    {
+      "id": "v6-ma-mere-vs-moi-fille",
+      "voix": "@oranaise",
+      "style": "S2-ton-seul",
+      "texte": "V6-fille",
+      "texte_ref": "V6-fille-ecrit",
+      "modele": "gemini-3.8-flash-tts"
+    },
+    {
+      "id": "v6-ma-mere-vs-moi-maman",
+      "modele": "gemini-3.8-flash-lite-tts",
+      "voix": "Gacrux",
+      "style": "S-maman",
+      "texte": "V6-maman"
+    },
+    {
+      "id": "pub-beautizy-pro",
+      "voix": "@oranaise",
+      "style": "S-pub",
+      "texte": "PRO",
+      "texte_ref": "PRO-ecrit",
+      "modele": "gemini-3.8-flash-tts"
+    }
+  ]
+}
