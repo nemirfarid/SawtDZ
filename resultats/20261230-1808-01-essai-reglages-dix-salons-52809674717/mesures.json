@@ -1,0 +1,85 @@
+{
+  "mesures": [
+    {
+      "id": "a-kore-oranais-ecrit",
+      "duree_s": 18.19,
+      "dialecte": null,
+      "whisper": "كنت هنا أية العشرة صالونات وحتى واحد ما يجاوب تسني تعاودي تعيطي وفي الأخير تروحي وتلقي الصالون عامر درك نحل بيوتيزي نشوف الصالونات اللي قربين مني والأوقات الفارغة نحجز في دقيقة والصالون يأكد لي تابعي بيوتيزي 2027 وكتبي جامال في الكومنتيغ",
+      "ecart_texte": 0.141,
+      "debit_car_s": 12.2
+    },
+    {
+      "id": "b-kore-oranais-orthographe",
+      "duree_s": 20.26,
+      "dialecte": null,
+      "whisper": "كنت نعيط لعشرة صالونات وحتى واحد ما يجاوب تستني تعود يتعيط وفي الآخر تروحي وتلقي الصالون عامر ندرك نحل بيوتيزي نشوف الصالونات اللي يقريبين مني والأوقات الفارغة نحجز في دقيقة والصالون يأكد ليه تابعي بيوتيزي 2027 وكتبي جمال في الكومنتر",
+      "ecart_texte": 0.117,
+      "debit_car_s": 11.0
+    },
+    {
+      "id": "c-aoede-oranais-orthographe",
+      "duree_s": 19.47,
+      "dialecte": null,
+      "whisper": "كنت نعيط لعشراء صالونات وحتى واحد ما يجاوب تسني تعود تعيط وفي الأخر تروحي وتلقي الصالون عامر دروك نحل بيوتيزي نشوف الصالونات اللي قريبين مني والأوقات الفارغة نحجز فيه دقيقة والصالون يأكد لي تابعي بيوتيزي 2027 وكتبي جمال في الكومنتر",
+      "ecart_texte": 0.121,
+      "debit_car_s": 11.4
+    },
+    {
+      "id": "d-leda-oranais-orthographe",
+      "duree_s": 21.38,
+      "dialecte": null,
+      "whisper": "كنت نعيط لعشرة صالونات وحتى واحد ما يجاوب تسني تعود وتعريطي وفي الأخير تروحي وتلقي صالون عامر درك نحل بيوتيزي نشوف الصالونات اللي قريبين مني والأوقات الفارغة نحجز في دقيقة والصالون يأكد لي تابعي بيوتيزي 2027 وكتبي جمال في الكومنترخ",
+      "ecart_texte": 0.126,
+      "debit_car_s": 10.4
+    },
+    {
+      "id": "e-voix-concue-oranaise",
+      "duree_s": 18.19,
+      "dialecte": null,
+      "whisper": "كنت نعيط العشرة صالونات وحتى واحد ما يجاوب تستني تعود تعيط وفي الآخر تروحي وتلقي الصالون عامر درك نحول بيوتيزي نشوف الصالونات اللي قريبين مني والأوقات الفارغة نحجز في دقيقة والصالون يأكد لي تابعي بيوتيزي 2027 وكتبي جمال في الكومنتيخ",
+      "ecart_texte": 0.112,
+      "debit_car_s": 12.2
+    },
+    {
+      "id": "f-lite-kore-oranais",
+      "duree_s": 20.75,
+      "dialecte": null,
+      "whisper": "كنت نعيط لعشرة صالونات وحتى واحد ما يجاوب تستني تعود تعيض وفي الآخر تروحي وتلقي الصالون عامر ذروك نحل بيوتيزي نشوف الصالونات اللي قريبين مني والأوقات الفارغة نحجز في دقيقة والصالون يأكد لي تابع بيوتيزي 2027 وكتبي جمال في الكومنتر",
+      "ecart_texte": 0.117,
+      "debit_car_s": 10.7
+    },
+    {
+      "id": "g-lite-kore-latin",
+      "duree_s": 22.21,
+      "dialecte": null,
+      "whisper": "كنت نعيط لعشرة صالونات وحتى واحد ما يجاوب تستني تعود تعيط وفي الآخير تروحي وتلقي صالون عامر درك نحل بيوتيزي نشوف الصالونات اللي قريبين مني والأوقات الفارغة نحجز في دقيقة والصالون يأكد لي تبعي بيوتيزي 2027 وكتبي جمال في الكومنتيخ",
+      "ecart_texte": 0.112,
+      "debit_car_s": 10.0
+    },
+    {
+      "id": "h-ancien-31-kore",
+      "duree_s": 20.8,
+      "dialecte": null,
+      "whisper": "كنت نعيط لعاشرة صالونات وحتى واحد ما يجاوب تسني تعودت عيط وفي الآخر تروحي وتلقي الصالون معمر درك نحل بيوتيزي نشوف الصالونات اللي قريبين مني والأوقات الفارغة نحجز فيه تقيقة والصالون يأكد لي تابعي بيوتيزي دومي الفنسات وكتبي جامال في الكومنتير",
+      "ecart_texte": 0.126,
+      "debit_car_s": 10.7
+    },
+    {
+      "id": "voix-concue-oranaise-apercu",
+      "duree_s": 40.48,
+      "dialecte": null,
+      "whisper": "ها قلت لك اليوم كينا وحد الشمس ما عندي ما نقول لك على بالك غيم الصباح وانا في البخمناد رحت شوية خرجت مع القهيوة شفت البحر فغيما كان كل شي كالم ماما لزنفون كانوا يلعبوا لابال في البالكون فامتي هدوك لزير كيوت بيت يا وحد الصباح ايو وانا رايحة تلقيت معا نادية والله العظيم غيما كونش نتوقحها اي شوف هي يا على بالك عندها فال هادك تعقول الصباح تديرها كاتور تلاقينا قصرنا راني جبت هل القهوة هاديك اللي في الكوانت عجر دان سنتخال غادي نديرو قهيوة بالحليب وشوية كخواصة ولا ملحلب هاي صح بسلامة"
+    }
+  ],
+  "erreurs": [
+    "classifieur dialecte : ValueError('Unrecognized feature extractor in masterofaudio2077/Lisan_Dialect_Classification. Should have a `feature_extractor_type` key in its preprocessor_config.json of config.json, or one of the following `model_type` keys in its config.json: audio-spectrogram-transformer, beit, chinese_clip, clap, clip, clipseg, clvp, conditional_detr, convnext, cvt, dac, data2vec-audio, data2vec-vision, deformable_detr, deit, detr, dia, dinat, donut-swin, dpt, encodec, flava, gemma3n, glpn, granite_speech, groupvit, hubert, imagegpt, kyutai_speech_to_text, layoutlmv2, layoutlmv3, levit, maskformer, mctct, mimi, mobilenet_v1, mobilenet_v2, mobilevit, moonshine, moshi, nat, owlvit, parakeet_ctc, parakeet_encoder, perceiver, phi4_multimodal, poolformer, pop2piano, regnet, resnet, seamless_m4t, seamless_m4t_v2, segformer, sew, sew-d, speech_to_text, speecht5, swiftformer, swin, swinv2, table-transformer, timesformer, tvlt, unispeech, unispeech-sat, univnet, van, videomae, vilt, vit, vit_mae, vit_msn, wav2vec2, wav2vec2-bert, wav2vec2-conformer, wavlm, whisper, xclip, xcodec, yolos')"
+  ],
+  "reference": {
+    "id": "reference-ai-studio",
+    "duree_s": 17.51,
+    "dialecte": null,
+    "whisper": "كنت نعيط لعشرة صالونات وحتى واحد ما يجاوب تسني تعاود تعيط وفي الاخير تروحي وتلقي صالون عامر دروك نحل بيوتيزي نشوف صالونات اللي قريبين مني والأوقات الفارغة نحجز فيه دقيقة والصالون يأكد لي تابعي بيوتيزي وكتبي جمال في الكومنتيخ",
+    "ecart_texte": 0.126,
+    "debit_car_s": 12.7
+  }
+}
