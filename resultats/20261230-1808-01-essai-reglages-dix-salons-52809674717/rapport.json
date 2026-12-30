@@ -1,0 +1,88 @@
+{
+  "mode": "fabriquer",
+  "lot": "01-essai-reglages-dix-salons",
+  "voix_concues": {
+    "oranaise": {
+      "ok": true,
+      "voix": "voice_27yswf6yx5dl",
+      "langue": "ar-DZ",
+      "apercu_s": 40.48,
+      "erreur": null
+    }
+  },
+  "prises": [
+    {
+      "id": "a-kore-oranais-ecrit",
+      "modele": "gemini-3.8-flash-tts",
+      "voix": "Kore",
+      "texte": "T-ecrit",
+      "style": "S1-oranais",
+      "ok": true,
+      "duree_s": 18.19
+    },
+    {
+      "id": "b-kore-oranais-orthographe",
+      "modele": "gemini-3.8-flash-tts",
+      "voix": "Kore",
+      "texte": "T-oranais",
+      "style": "S1-oranais",
+      "ok": true,
+      "duree_s": 20.26
+    },
+    {
+      "id": "c-aoede-oranais-orthographe",
+      "modele": "gemini-3.8-flash-tts",
+      "voix": "Aoede",
+      "texte": "T-oranais",
+      "style": "S1-oranais",
+      "ok": true,
+      "duree_s": 19.47
+    },
+    {
+      "id": "d-leda-oranais-orthographe",
+      "modele": "gemini-3.8-flash-tts",
+      "voix": "Leda",
+      "texte": "T-oranais",
+      "style": "S1-oranais",
+      "ok": true,
+      "duree_s": 21.38
+    },
+    {
+      "id": "e-voix-concue-oranaise",
+      "modele": "gemini-3.8-flash-tts",
+      "voix": "@oranaise",
+      "texte": "T-oranais",
+      "style": "S2-ton-seul",
+      "ok": true,
+      "duree_s": 18.19
+    },
+    {
+      "id": "f-lite-kore-oranais",
+      "modele": "gemini-3.8-flash-lite-tts",
+      "voix": "Kore",
+      "texte": "T-oranais",
+      "style": "S1-oranais",
+      "ok": true,
+      "duree_s": 20.75
+    },
+    {
+      "id": "g-lite-kore-latin",
+      "modele": "gemini-3.8-flash-lite-tts",
+      "voix": "Kore",
+      "texte": "T-latin",
+      "style": "S1-oranais",
+      "ok": true,
+      "duree_s": 22.21
+    },
+    {
+      "id": "h-ancien-31-kore",
+      "modele": "gemini-3.1-flash-tts-preview",
+      "voix": "Kore",
+      "texte": "T-ecrit",
+      "style": "S0-ai-studio",
+      "ok": true,
+      "duree_s": 20.8
+    }
+  ],
+  "reussies": 8
+}
