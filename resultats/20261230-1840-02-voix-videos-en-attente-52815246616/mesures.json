@@ -1,0 +1,39 @@
+{
+  "mesures": [
+    {
+      "id": "v3-moi-2026-2027",
+      "duree_s": 11.23,
+      "dialecte": null,
+      "whisper": "أنا في عام 26 نعيط لخمس سالونات حتى واحد ما يرد ونستنى ساعتين وأنا في عام 27 نحجز في بيوتيزي في دقيقة ونشوف السوم قبل ما نروح",
+      "ecart_texte": 0.175,
+      "debit_car_s": 10.9
+    },
+    {
+      "id": "v4-prepare-toi-nouvel-an",
+      "duree_s": 15.5,
+      "dialecte": null,
+      "whisper": "31 ديسمبر والصهرة الليلة وما عنديش حتى موعد حليت بيوتيزي لقيت سالون قريب وحجزت في طريقة بغوشينج ماكياج والسومة بين قبل ما نروح سنة جديدة لوق جديد أحجزي من بيوتيزي",
+      "ecart_texte": 0.142,
+      "debit_car_s": 9.9
+    },
+    {
+      "id": "v6-ma-mere-vs-moi-maman",
+      "duree_s": 1.47,
+      "dialecte": null,
+      "whisper": "كون عرفتها بكري",
+      "ecart_texte": 0.0,
+      "debit_car_s": 9.5
+    }
+  ],
+  "erreurs": [
+    "classifieur dialecte : ValueError('Unrecognized feature extractor in masterofaudio2077/Lisan_Dialect_Classification. Should have a `feature_extractor_type` key in its preprocessor_config.json of config.json, or one of the following `model_type` keys in its config.json: audio-spectrogram-transformer, beit, chinese_clip, clap, clip, clipseg, clvp, conditional_detr, convnext, cvt, dac, data2vec-audio, data2vec-vision, deformable_detr, deit, detr, dia, dinat, donut-swin, dpt, encodec, flava, gemma3n, glpn, granite_speech, groupvit, hubert, imagegpt, kyutai_speech_to_text, layoutlmv2, layoutlmv3, levit, maskformer, mctct, mimi, mobilenet_v1, mobilenet_v2, mobilevit, moonshine, moshi, nat, owlvit, parakeet_ctc, parakeet_encoder, perceiver, phi4_multimodal, poolformer, pop2piano, regnet, resnet, seamless_m4t, seamless_m4t_v2, segformer, sew, sew-d, speech_to_text, speecht5, swiftformer, swin, swinv2, table-transformer, timesformer, tvlt, unispeech, unispeech-sat, univnet, van, videomae, vilt, vit, vit_mae, vit_msn, wav2vec2, wav2vec2-bert, wav2vec2-conformer, wavlm, whisper, xclip, xcodec, yolos')"
+  ],
+  "reference": {
+    "id": "reference-ai-studio",
+    "duree_s": 17.51,
+    "dialecte": null,
+    "whisper": "كنت نعيط لعشرة صالونات وحتى واحد ما يجاوب تسني تعاود تعيط وفي الاخير تروحي وتلقي صالون عامر دروك نحل بيوتيزي نشوف صالونات اللي قريبين مني والأوقات الفارغة نحجز فيه دقيقة والصالون يأكد لي تابعي بيوتيزي وكتبي جمال في الكومنتيخ",
+    "ecart_texte": 1.0,
+    "debit_car_s": 7.0
+  }
+}
