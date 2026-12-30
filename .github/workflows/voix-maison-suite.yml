@@ -1,0 +1,92 @@
+name: 'Voix maison darija (étape 3, plus de données et mesure)'
+
+# Mesure tout de suite l'accent des voix déjà entraînées, puis reprend l'entraînement (adaptateur
+# de la tranche 2, run 52621373237) avec les extraits jusqu'à 60 s (presque toutes les 10 h algériennes).
+
+on:
+  push:
+    branches: [voix-maison]
+    paths: ['.github/workflows/voix-maison-suite.yml']
+
+env:
+  INSTALL: |
+    python -m pip install -q --upgrade pip
+    pip install -q torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+    pip install -q chatterbox-tts==0.1.7 "pyarrow<18" huggingface_hub scipy
+  INSTALL_MESURE: |
+    python -m pip install -q --upgrade pip
+    pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+    pip install -q "transformers==5.26.0" accelerate scipy soundfile librosa huggingface_hub sentencepiece
+
+jobs:
+  mesurer-maintenant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null && bash -c "$INSTALL_MESURE"
+      - run: bash moteur-pc/voix-maison/mesurer.sh "${{ github.repository }}"
+      - run: python moteur-pc/voix-maison/evaluer.py tout
+      - name: Ranger la mesure
+        run: |
+          cd res && mkdir -p etape2 && cp ../tout/resultats.json etape2/mesure-p137-p276.json
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git add -A && git commit -qm "Mesure étape 2" && git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:voix-maison-resultats
+
+  preparer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: bash -c "$INSTALL"
+      - run: python moteur-pc/voix-maison/inventaire.py inv
+      - run: MAXDUR=60 python moteur-pc/voix-maison/preparer.py inv/donnees.pt
+      - uses: actions/upload-artifact@v4
+        with: {name: preparation60, path: inv/, retention-days: 7}
+
+  tranche3:
+    needs: preparer
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions: {contents: write, actions: read}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: actions/download-artifact@v4
+        with: {name: preparation60, path: inv}
+      - uses: actions/download-artifact@v4
+        with: {name: tranche2, path: t2, run-id: 52621373237, github-token: '${{ github.token }}'}
+      - run: bash -c "$INSTALL" && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - run: python moteur-pc/voix-maison/entrainer.py inv/donnees.pt inv/vivier t2 t3 280
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: tranche3, path: t3/, retention-days: 7}
+      - if: always()
+        run: bash moteur-pc/voix-maison/ranger.sh t3 "${{ github.token }}" "${{ github.repository }}"
+
+  tranche4:
+    needs: [preparer, tranche3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: actions/download-artifact@v4
+        with: {name: preparation60, path: inv}
+      - uses: actions/download-artifact@v4
+        with: {name: tranche3, path: t3}
+      - run: bash -c "$INSTALL" && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - run: python moteur-pc/voix-maison/entrainer.py inv/donnees.pt inv/vivier t3 t4 280
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: tranche4, path: t4/, retention-days: 7}
+      - if: always()
+        run: bash moteur-pc/voix-maison/ranger.sh t4 "${{ github.token }}" "${{ github.repository }}"
