@@ -1,0 +1,17 @@
+{
+  "mode": "fabriquer",
+  "lot": "05-extrait-style-modele",
+  "voix_concues": {},
+  "prises": [
+    {
+      "id": "extrait-style-modele",
+      "modele": "gemini-3.8-flash-tts",
+      "voix": "@oranaise",
+      "texte": "EXTRAIT",
+      "style": "S2-ton-seul",
+      "ok": true,
+      "duree_s": 6.16
+    }
+  ],
+  "reussies": 1
+}
