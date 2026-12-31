@@ -1,0 +1,17 @@
+{
+  "mode": "fabriquer",
+  "lot": "04-ongles-modele-reserve",
+  "voix_concues": {},
+  "prises": [
+    {
+      "id": "ongles-modele-reserve",
+      "modele": "gemini-3.8-flash-tts",
+      "voix": "@oranaise",
+      "texte": "ONGLES",
+      "style": "S2-ton-seul",
+      "ok": true,
+      "duree_s": 11.43
+    }
+  ],
+  "reussies": 1
+}
