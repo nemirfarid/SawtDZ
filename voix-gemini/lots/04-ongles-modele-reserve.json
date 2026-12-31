@@ -1,0 +1,26 @@
+{
+  "nom": "04-ongles-modele-reserve",
+  "but": "Reel BEAUTIZY « Le modele deja reserve » (ongles), voix off oranaise, 31 dec. 2026.",
+  "pause_s": 22,
+  "texte_reference": "ONGLES-ecrit",
+  "voix_connues": {
+    "oranaise": "voice_27yswf6yx5dl"
+  },
+  "styles": {
+    "S2-ton-seul": "Smiling, chatty WhatsApp voice note to a close friend: warm, lively, slightly fast, natural breaths."
+  },
+  "textes": {
+    "ONGLES-ecrit": "شوفي… حجزت من بيوتيزي، والسيرفيس والسوم باينين قبل ما نروح.\nورّيتلها التيليفون، قالتلي: ماشي مشكل، نديروهولك!\nونتي؟ مازال تعيّطي لخمس صالونات؟\nاحجزي من بيوتيزي!",
+    "ONGLES": "شوفي… حجزت من بيوتيزي، والسيرفيس والسوم باينين ڨبل ما نروح.\nورّيتلها التيليفون، ڨالتلي: ماشي مشكل، نديروهولك!\nونتي؟ مازال تعيّطي لخمس صالونات؟\nاحجزي من بيوتيزي!"
+  },
+  "prises": [
+    {
+      "id": "ongles-modele-reserve",
+      "voix": "@oranaise",
+      "style": "S2-ton-seul",
+      "texte": "ONGLES",
+      "texte_ref": "ONGLES-ecrit",
+      "modele": "gemini-3.8-flash-tts"
+    }
+  ]
+}
