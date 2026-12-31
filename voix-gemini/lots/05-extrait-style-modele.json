@@ -1,0 +1,26 @@
+{
+  "nom": "05-extrait-style-modele",
+  "but": "Extrait BEAUTIZY style mots geants (presentatrice), voix off oranaise, 31 dec. 2026.",
+  "pause_s": 22,
+  "texte_reference": "EXTRAIT-ecrit",
+  "voix_connues": {
+    "oranaise": "voice_27yswf6yx5dl"
+  },
+  "styles": {
+    "S2-ton-seul": "Smiling, confident WhatsApp voice note to a close friend: warm, lively, slightly fast, natural breaths."
+  },
+  "textes": {
+    "EXTRAIT-ecrit": "خلّيني نقولك سر…\nالصالون تاعك راهو في بيوتيزي.\nتشوفي السوم قبل ما تروحي،\nوتحجزي في دقيقة!",
+    "EXTRAIT": "خلّيني نقولك سر…\nالصالون تاعك راهو في بيوتيزي.\nتشوفي السوم ڨبل ما تروحي،\nوتحجزي في دقيقة!"
+  },
+  "prises": [
+    {
+      "id": "extrait-style-modele",
+      "voix": "@oranaise",
+      "style": "S2-ton-seul",
+      "texte": "EXTRAIT",
+      "texte_ref": "EXTRAIT-ecrit",
+      "modele": "gemini-3.8-flash-tts"
+    }
+  ]
+}
